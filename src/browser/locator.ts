@@ -407,6 +407,30 @@ function normalizeBridgeError(err: unknown): unknown {
 }
 
 /**
+ * Where a window sits in the page's frame tree ("0", "2.1"), or null when it cannot be told.
+ * Reads only what is allowed across origins, so an <iframe> on the page and the document
+ * inside it give the same answer. Iframes in a shadow root have no index and give null.
+ */
+const FRAME_TREE_PATH_JS = `
+  function frameTreePath(win) {
+    try {
+      const path = [];
+      for (let w = win; w !== w.parent; w = w.parent) {
+        let i = 0;
+        while (w.parent[i] !== w) {
+          if (!w.parent[i]) return null;
+          i++;
+        }
+        path.unshift(i);
+      }
+      return path.join('.');
+    } catch (_) {
+      return null;
+    }
+  }
+`;
+
+/**
  * Shared in-page evaluation runtime supporting `LocatorStep[]` (including nested
  * `.filter({ has, hasNot })` and same-origin `FrameLocator` chains).
  */
@@ -414,6 +438,7 @@ const LOCATOR_STEP_RUNNER_JS = `
   ${REF_INDEX_JS}
   ${REF_FRAME_OFFSET_JS}
   ${LOCATOR_ENGINE_JS}
+  ${FRAME_TREE_PATH_JS}
 
   function makeRefResolver(identity, axResolvedRefId) {
     return function resolveRefById(id) {
@@ -516,27 +541,19 @@ const LOCATOR_STEP_RUNNER_JS = `
       let contentDoc = null;
       try { contentDoc = frameEl.contentDocument; } catch (_) { contentDoc = null; }
       if (!contentDoc) {
-        // Compute cross-origin ordinal among blocked iframes in current docScope
-        let crossIdx = -1;
-        if (f === 0) {
-          const allIframes = queryCssDeep(document, 'iframe', false);
-          let blockedOrdinal = 0;
-          for (const candidate of allIframes) {
-            let cDoc = null;
-            try { cDoc = candidate.contentDocument; } catch (_) { cDoc = null; }
-            if (!cDoc) {
-              if (candidate === frameEl) {
-                crossIdx = blockedOrdinal;
-                break;
-              }
-              blockedOrdinal++;
-            }
-          }
+        if (f < frameSelectorChains.length - 1) {
+          return {
+            error: {
+              code: 'invalid_selector',
+              message: 'frameLocator cannot look for an iframe inside a cross-origin iframe.',
+              hint: 'Run opencli browser frames and use page.frameLocator(index) for the inner iframe.',
+            },
+          };
         }
         return {
           crossOrigin: true,
-          crossOriginIndex: crossIdx,
-          src: frameEl.getAttribute('src') || frameEl.src || '',
+          framePath: frameTreePath(frameEl.contentWindow),
+          src: frameEl.src || '',
           name: frameEl.getAttribute('name') || frameEl.name || '',
         };
       }
@@ -612,7 +629,7 @@ export function buildLocatorWaitAndResolveJs(
             return {
               ok: false,
               crossOrigin: true,
-              crossOriginIndex: frameRes.crossOriginIndex,
+              framePath: frameRes.framePath,
               src: frameRes.src,
               name: frameRes.name,
             };
@@ -818,7 +835,7 @@ function buildLocatorInstantQueryJs(
           return {
             ok: false,
             crossOrigin: true,
-            crossOriginIndex: frameRes.crossOriginIndex,
+            framePath: frameRes.framePath,
             src: frameRes.src,
             name: frameRes.name,
           };
@@ -1248,22 +1265,27 @@ export class Locator {
   }
 
   private async _resolveCrossOriginFrameIndex(
-    crossOriginIndex: number | undefined,
+    framePath: string | null,
     src: string | undefined,
     name: string | undefined,
   ): Promise<number> {
     const frames = typeof this.page.frames === 'function' ? await this.page.frames() : [];
-    if (typeof crossOriginIndex === 'number' && crossOriginIndex >= 0 && crossOriginIndex < frames.length) {
-      return crossOriginIndex;
+    // frames() is not in document order, so ask the frames themselves which one it is.
+    const candidates: typeof frames = [];
+    for (const frame of [...frames.filter((f) => f.url === src), ...frames.filter((f) => f.url !== src)]) {
+      const path = await this._evalInContext<string | null>(
+        `(() => { ${FRAME_TREE_PATH_JS} return frameTreePath(window); })()`,
+        frame.index,
+      ).catch((err: unknown) => { recoverProbe(err); });
+      if (path !== framePath) continue;
+      if (path !== null) return frame.index;
+      candidates.push(frame);
     }
-    if (src) {
-      const bySrc = frames.find((f) => f.url === src || f.url.endsWith(src));
-      if (bySrc) return bySrc.index;
-    }
-    if (name) {
-      const byName = frames.find((f) => f.name === name);
-      if (byName) return byName.index;
-    }
+    // Iframes without a path (shadow root): only an unambiguous match counts.
+    const found = candidates.length === 1
+      ? candidates
+      : candidates.filter((f) => f.url === src || (Boolean(name) && f.name === name));
+    if (found.length === 1) return found[0].index;
     throw new TargetError({
       code: 'selector_not_found',
       message: `Unable to match cross-origin frameLocator (${src || name || 'iframe'}) to an attached frame target.`,
@@ -1375,7 +1397,7 @@ export class Locator {
 
     if (res && res.ok === false && res.crossOrigin === true && targetFrameIndex === undefined) {
       targetFrameIndex = await this._resolveCrossOriginFrameIndex(
-        res.crossOriginIndex as number | undefined,
+        res.framePath as string | null,
         res.src as string | undefined,
         res.name as string | undefined,
       );
@@ -2331,7 +2353,7 @@ export class Locator {
     );
     if (res && res.ok === false && res.crossOrigin === true && targetFrameIndex === undefined) {
       targetFrameIndex = await this._resolveCrossOriginFrameIndex(
-        res.crossOriginIndex as number | undefined,
+        res.framePath as string | null,
         res.src as string | undefined,
         res.name as string | undefined,
       );

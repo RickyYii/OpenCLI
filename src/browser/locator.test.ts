@@ -403,6 +403,26 @@ describe('Locator & FrameLocator against real JSDOM DOM + Shadow DOM', () => {
     expect(crossClicked).toBe(true);
   });
 
+  it('finds the frame of a cross-origin iframe when frames() is not in document order', async () => {
+    const page = new JsdomPage('<iframe id="number"></iframe><iframe id="cvc"></iframe>');
+    const [number, cvc] = ['number', 'cvc'].map((id) => {
+      const frameEl = page.dom.window.document.getElementById(id) as HTMLIFrameElement;
+      const doc = frameEl.contentDocument!;
+      doc.body.innerHTML = '<input placeholder="Card field">';
+      installLayoutRects(frameEl.contentWindow as unknown as JSDOM['window']);
+      Object.defineProperty(frameEl, 'contentDocument', { value: null });
+      return { doc, window: frameEl.contentWindow };
+    });
+    // Same URL, listed by target id: the CVC frame comes first.
+    page.frameDoms = [cvc, number].map((frame, i) => ({
+      frameId: `oopif-${i}`, url: 'https://pay.example/field', name: '', dom: frame as unknown as JSDOM,
+    }));
+
+    await page.frameLocator('#number').getByPlaceholder('Card field').fill('4242');
+    await page.frameLocator('#cvc').getByPlaceholder('Card field').fill('123');
+    expect([number, cvc].map(({ doc }) => doc.querySelector('input')!.value)).toEqual(['4242', '123']);
+  });
+
   it('scopes locator.ariaSnapshot() to arbitrary CSS containers via backendNodeId subtree extraction', async () => {
     const page = new JsdomPage(`
       <main>
