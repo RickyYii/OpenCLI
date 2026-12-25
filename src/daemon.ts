@@ -27,7 +27,9 @@
 
 import { createServer, type IncomingMessage, type ServerResponse } from 'node:http';
 import { createServer as createNetServer } from 'node:net';
+import * as path from 'node:path';
 import { WebSocketServer, WebSocket, type RawData } from 'ws';
+import { getOpenCliConfigDir } from './config-paths.js';
 import { DAEMON_HOST, DEFAULT_DAEMON_PORT, isIgnorableDaemonPortEnv, unsupportedDaemonPortEnvMessage } from './constants.js';
 import { ConfigError, EXIT_CODES } from './errors.js';
 import { log } from './logger.js';
@@ -787,6 +789,12 @@ wss.on('connection', (ws: WebSocket, req: IncomingMessage) => {
 });
 
 // ─── Start ───────────────────────────────────────────────────────────
+
+// The daemon outlives the command that started it. Leave the caller's folder,
+// or that drive stays busy until the daemon stops. A relative config dir must
+// keep pointing at the same place.
+process.env.OPENCLI_CONFIG_DIR = getOpenCliConfigDir();
+process.chdir(path.parse(process.execPath).root);
 
 // Browser Bridge extensions up to 1.0.26 dial `ws://localhost`, which
 // IPv6-preferring hosts resolve to ::1 first (#2690). Accept the IPv6 loopback

@@ -149,7 +149,7 @@ describe('daemon transport contracts (real daemon)', () => {
     install = await installTestBridge();
     base = `http://127.0.0.1:${install.port}`;
     daemon = spawn(process.execPath, [path.join(install.app, 'dist/src/daemon.js')], {
-      env: { ...process.env, ...install.env }, stdio: ['ignore', 'ignore', 'pipe'],
+      cwd: install.temp, env: { ...process.env, ...install.env, OPENCLI_CONFIG_DIR: 'relative-config' }, stdio: ['ignore', 'ignore', 'pipe'],
     });
     let stderr = '';
     daemon.stderr?.on('data', (chunk) => { stderr += chunk.toString(); });
@@ -185,6 +185,15 @@ describe('daemon transport contracts (real daemon)', () => {
     } finally {
       ext.close();
     }
+  });
+
+  it('leaves the folder it was started from but keeps a relative config dir there', async () => {
+    const ext = new FakeExtension();
+    await ext.connect('ctx-cwd');
+    ext.close();
+    // The hello handler records the extension version in the config dir.
+    expect(fs.existsSync(path.join(install.temp, 'relative-config', 'update-check.json'))).toBe(true);
+    if (process.platform === 'linux') expect(fs.readlinkSync(`/proc/${daemon!.pid}/cwd`)).toBe('/');
   });
 
   it('attaches a duplicate command id to the pending command instead of re-dispatching', async () => {
