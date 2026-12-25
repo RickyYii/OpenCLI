@@ -3552,7 +3552,8 @@ export function registerBrowserCommands(program: Command): Command {
             return;
           }
         }
-        await page.wait(seconds);
+        // `page.wait(n)` returns as soon as the DOM settles; `{ time }` is the literal delay.
+        await page.wait({ time: seconds });
         emitResult(`Waited ${seconds}s`);
       } else if (type === 'selector') {
         if (!value) { emitFailure('Missing CSS selector', EXIT_CODES.USAGE_ERROR); return; }

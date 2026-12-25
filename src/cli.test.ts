@@ -4735,6 +4735,26 @@ describe('Playwright-aligned browser CLI commands (Wave 2B)', () => {
       expect(lastData()).toBe('Pressed: Tab');
     });
 
+    it('wait time sleeps for the full duration on a page whose DOM is already quiet', async () => {
+      const page = new JsdomCliTestPage('<p>ready</p>');
+      // On a quiet page the DOM-stable probe behind page.wait(n) resolves at once.
+      vi.spyOn(page, 'evaluate').mockResolvedValue(undefined);
+      browserState.page = page as unknown as IPage;
+      vi.useFakeTimers();
+      try {
+        const done = createProgram('', '').parseAsync([
+          'node', 'opencli', 'browser', '--session', 'test', 'wait', 'time', '3',
+        ]);
+        await vi.advanceTimersByTimeAsync(2900);
+        expect(consoleLogSpy).not.toHaveBeenCalled();
+        await vi.advanceTimersByTimeAsync(200);
+        await done;
+        expect(lastData()).toBe('Waited 3s');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('parses wait --timeout durations with units (5s -> 5000ms) and supports --state, semantic locators, and wait url', async () => {
       const wait = vi.fn().mockResolvedValue(undefined);
       const waitForURL = vi.fn().mockResolvedValue(undefined);
