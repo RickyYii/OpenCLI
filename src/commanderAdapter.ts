@@ -100,7 +100,8 @@ export function registerCommandToProgram(siteCmd: Command, cmd: CliCommand): voi
       const format = typeof optionsRecord.format === 'string' ? optionsRecord.format : 'json';
       const formatExplicit = subCmd.getOptionValueSource('format') === 'cli';
       if (verbose) process.env.OPENCLI_VERBOSE = '1';
-      const globals = typeof subCmd.optsWithGlobals === 'function' ? subCmd.optsWithGlobals() as Record<string, unknown> : {};
+      // An adapter may declare its own --profile, so read only the options before the command.
+      const globals = siteCmd.optsWithGlobals<Record<string, unknown>>();
       const result = await executeCommand(resolved, kwargs, verbose, {
         prepared: true,
         ...(typeof globals.profile === 'string' && globals.profile.trim() ? { profile: globals.profile.trim() } : {}),

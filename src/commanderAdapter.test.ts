@@ -303,6 +303,19 @@ describe('commanderAdapter command aliases', () => {
     });
   });
 
+  it('routes the browser by the root --profile, not by an adapter option of the same name', async () => {
+    const program = new Command().option('--profile <name>').enablePositionalOptions().exitOverride();
+    registerCommandToProgram(program.command('notebooklm'), { ...cmd, args: [{ name: 'profile', help: 'Style profile ID' }] });
+
+    await program.parseAsync(['notebooklm', 'metadata', '--profile', 'style1'], { from: 'user' });
+    expect(mockExecuteCommand).toHaveBeenLastCalledWith(expect.anything(),
+      expect.objectContaining({ profile: 'style1' }), false, { prepared: true });
+
+    await program.parseAsync(['--profile', 'work', 'notebooklm', 'metadata', '--profile', 'style1'], { from: 'user' });
+    expect(mockExecuteCommand).toHaveBeenLastCalledWith(expect.anything(),
+      expect.objectContaining({ profile: 'style1' }), false, { prepared: true, profile: 'work' });
+  });
+
   it('registers aliases with Commander so compatibility names execute the same command', async () => {
     const program = new Command();
     const siteCmd = program.command('notebooklm');
