@@ -968,6 +968,53 @@ describe('adapter eject', () => {
       fs.rmSync(fakePackage, { recursive: true, force: true });
     }
   });
+
+  describe('imports outside the site folder and _shared', () => {
+    let root: string;
+    let userClis: string;
+    const eject = async (site: string) => {
+      vi.mocked(console.log).mockClear();
+      await createProgram(path.join(root, 'clis'), userClis).parseAsync(['node', 'opencli', 'adapter', 'eject', site]);
+      return JSON.parse(String(vi.mocked(console.log).mock.calls.at(-1)![0]));
+    };
+
+    beforeEach(() => {
+      root = fs.mkdtempSync(path.join(os.tmpdir(), 'opencli-adapter-eject-'));
+      userClis = path.join(root, 'user', 'clis');
+      const files = {
+        '_shared/helper.js': 'export const helper = 1;\n',
+        '_family/shared.js': 'export const family = 1;\n',
+        'base/command.js': "export { helper } from '../_shared/helper.js';\n",
+        'cousin/command.js': "export { family } from '../_family/shared.js';\nexport { helper } from '../_shared/helper.js';\n",
+        'twin/command.js': "export * from '../base/command.js';\n",
+      };
+      for (const [file, source] of Object.entries(files)) {
+        fs.mkdirSync(path.join(root, 'clis', path.dirname(file)), { recursive: true });
+        fs.writeFileSync(path.join(root, 'clis', file), source);
+      }
+    });
+
+    afterEach(() => {
+      process.exitCode = undefined;
+      fs.rmSync(root, { recursive: true, force: true });
+    });
+
+    it('copies helper folders other than _shared', async () => {
+      expect(await eject('cousin')).toMatchObject({ ok: true });
+      expect(await import(pathToFileURL(path.join(userClis, 'cousin', 'command.js')).href)).toMatchObject({ family: 1, helper: 1 });
+    });
+
+    it('asks for the other site first when a site runs on its commands', async () => {
+      expect(await eject('twin')).toMatchObject({
+        ok: false, error: { code: 'eject_dependency_missing', hint: expect.stringContaining('opencli adapter eject base') },
+      });
+      expect(fs.existsSync(path.join(userClis, 'twin'))).toBe(false);
+
+      await eject('base');
+      expect(await eject('twin')).toMatchObject({ ok: true });
+      expect(await import(pathToFileURL(path.join(userClis, 'twin', 'command.js')).href)).toMatchObject({ helper: 1 });
+    });
+  });
 });
 
 describe('adapter status and reset with linked site directories', () => {

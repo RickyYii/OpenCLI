@@ -96,6 +96,8 @@ opencli adapter eject twitter
 opencli adapter status
 ```
 
+Shared helper files are copied along. A site that runs on another site's code, such as `rednote` on `xiaohongshu`, needs a local copy of that site first; `eject` tells you which one.
+
 `adapter test` runs the active override. Local copies continue shadowing package updates until removed; back up any edits before resetting. `opencli adapter reset twitter` removes the local site directory (or unlinks a symlinked site directory without deleting the external target) and restores the bundled adapter.
 
 ## Agent Skills for browser control and adapter authoring

@@ -74,10 +74,15 @@ function resolveImportTarget(importerPath: string, specifier: string): string | 
   return candidates.find(candidate => fs.existsSync(candidate)) ?? base;
 }
 
-function collectRepoSharedDependencies(entryDir: string, sharedDir: string): string[] {
-  const pending = listJsFiles(entryDir);
+/**
+ * Files outside `siteDir` that its adapters import: helpers from `_shared`-style
+ * folders, and modules that belong to another site (rednote runs on xiaohongshu).
+ */
+function collectRepoDependencies(siteDir: string, builtinClisDir: string): { helpers: string[]; siteModules: string[] } {
+  const pending = listJsFiles(siteDir).filter(file => !file.endsWith('.test.js'));
   const seenFiles = new Set<string>();
-  const sharedDeps = new Set<string>();
+  const helpers = new Set<string>();
+  const siteModules = new Set<string>();
 
   for (let index = 0;index < pending.length;index += 1) {
     const filePath = pending[index];
@@ -87,21 +92,24 @@ function collectRepoSharedDependencies(entryDir: string, sharedDir: string): str
     const source = fs.readFileSync(filePath, 'utf-8');
     for (const specifier of extractImportSpecifiers(source)) {
       const resolved = resolveImportTarget(filePath, specifier);
-      if (!resolved || !isPathInside(resolved, sharedDir)) continue;
-      sharedDeps.add(resolved);
+      if (!resolved || isPathInside(resolved, siteDir) || !isPathInside(resolved, builtinClisDir)) continue;
+      const [owner, ...rest] = path.relative(builtinClisDir, resolved).split(path.sep);
+      if (!owner.startsWith('_')) {
+        if (rest.length > 0) siteModules.add(resolved);
+        continue;
+      }
+      helpers.add(resolved);
       if (fs.existsSync(resolved) && fs.statSync(resolved).isFile()) pending.push(resolved);
       else if (fs.existsSync(resolved) && fs.statSync(resolved).isDirectory()) pending.push(...listJsFiles(resolved));
     }
   }
 
-  return [...sharedDeps].sort();
+  return { helpers: [...helpers].sort(), siteModules: [...siteModules].sort() };
 }
 
-function copyEjectedRepoSharedDependencies(builtinSiteDir: string, builtinSharedDir: string, userClisDir: string): void {
-  const sharedDeps = collectRepoSharedDependencies(builtinSiteDir, builtinSharedDir);
-  for (const source of sharedDeps) {
-    const relative = path.relative(builtinSharedDir, source);
-    const target = path.join(userClisDir, '_shared', relative);
+function copyEjectedHelpers(helpers: string[], builtinClisDir: string, userClisDir: string): void {
+  for (const source of helpers) {
+    const target = path.join(userClisDir, path.relative(builtinClisDir, source));
     fs.mkdirSync(path.dirname(target), { recursive: true });
     fs.cpSync(source, target, { recursive: true });
   }
@@ -160,7 +168,6 @@ export function registerAdapterCommands(program: Command, BUILTIN_CLIS: string, 
       if (!/^[a-zA-Z0-9_-]+$/.test(site)) { emitFailure({ code: 'usage_error', message: 'Invalid site name.' }); return; }
       const userClisDir = USER_CLIS || getUserClisDir();
       const builtinSiteDir = path.join(BUILTIN_CLIS, site);
-      const builtinSharedDir = path.join(BUILTIN_CLIS, '_shared');
       const userSiteDir = path.join(userClisDir, site);
 
       try {
@@ -176,8 +183,19 @@ export function registerAdapterCommands(program: Command, BUILTIN_CLIS: string, 
         return;
       } catch { /* good, doesn't exist yet */ }
 
+      const { helpers, siteModules } = collectRepoDependencies(builtinSiteDir, BUILTIN_CLIS);
+      const missing = siteModules.map(file => path.relative(BUILTIN_CLIS, file))
+        .find(file => !fs.existsSync(path.join(userClisDir, file)));
+      if (missing) {
+        // Copying just that module would silently shadow part of the other site.
+        const owner = missing.split(path.sep)[0];
+        emitFailure(new CliError('eject_dependency_missing', `Site "${site}" imports code from "${owner}", which has no local copy.`,
+          `Run "opencli adapter eject ${owner}" first, then eject "${site}" again.`, EXIT_CODES.USAGE_ERROR));
+        return;
+      }
+
       fs.cpSync(builtinSiteDir, userSiteDir, { recursive: true });
-      copyEjectedRepoSharedDependencies(builtinSiteDir, builtinSharedDir, userClisDir);
+      copyEjectedHelpers(helpers, BUILTIN_CLIS, userClisDir);
       emitResult({ site, directory: userSiteDir });
     });
 

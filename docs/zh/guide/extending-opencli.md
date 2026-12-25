@@ -94,6 +94,8 @@ opencli adapter eject twitter
 opencli adapter status
 ```
 
+站点用到的共享辅助文件会一并复制。如果站点复用了另一个站点的代码（例如 `rednote` 复用 `xiaohongshu`），需要先对那个站点执行 `eject`，命令会提示是哪一个。
+
 `adapter test` 会执行当前生效的本地版本。升级 OpenCLI 后，本地副本仍会优先于包内更新；清理前请先备份改动。`opencli adapter reset twitter` 会移除站点的本地覆盖目录（若为软链则只解除软链，不会删除外部仓库文件），恢复官方内置版本。
 
 ## Agent Skills：浏览器控制与适配器开发
