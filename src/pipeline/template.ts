@@ -104,11 +104,22 @@ function getFilenamePath(value: string): string {
   }
 }
 
+const HTML_ENTITIES: Record<string, string> = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'", nbsp: ' ' };
+
+// Decode in one pass, so an escaped entity such as `&amp;lt;` becomes `&lt;`, not `<`.
+function decodeHtmlEntities(value: string): string {
+  return value.replace(/&(?:#x([\da-f]+)|#(\d+)|(amp|lt|gt|quot|apos|nbsp));/gi, (match, hex, dec, name) => {
+    if (name) return HTML_ENTITIES[name.toLowerCase()];
+    const code = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+    return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+  });
+}
+
 /**
  * Apply a named filter to a value.
  * Supported filters:
  *   default(val), join(sep), upper, lower, truncate(n), trim,
- *   replace(old,new), keys, length, first, last, json
+ *   replace(old,new), keys, length, first, last, json, htmldecode
  */
 function applyFilter(filterExpr: string, value: unknown): unknown {
   const match = filterExpr.match(/^(\w+)(?:\((.+)\))?$/);
@@ -185,6 +196,8 @@ function applyFilter(filterExpr: string, value: unknown): unknown {
       return typeof value === 'string' ? encodeURIComponent(value) : value;
     case 'urldecode':
       return typeof value === 'string' ? decodeURIComponent(value) : value;
+    case 'htmldecode':
+      return typeof value === 'string' ? decodeHtmlEntities(value) : value;
     default:
       return value;
   }

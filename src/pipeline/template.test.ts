@@ -165,6 +165,11 @@ describe('evalExpr', () => {
   it('chains filters', () => {
     expect(evalExpr('item.name | upper | truncate(3)', { item: { name: 'hello' } })).toBe('HEL...');
   });
+  it('decodes HTML entities once and leaves unknown ones alone', () => {
+    expect(evalExpr('item.t | htmldecode', { item: { t: '&#39;R&amp;D&#x27; &amp;lt; &bogus; &#9999999999;' } }))
+      .toBe("'R&D' &lt; &bogus; &#9999999999;");
+    expect(evalExpr('item.n | htmldecode', { item: { n: 5 } })).toBe(5);
+  });
   it('applies length filter', () => {
     expect(evalExpr('item.items | length', { item: { items: [1, 2, 3] } })).toBe(3);
   });

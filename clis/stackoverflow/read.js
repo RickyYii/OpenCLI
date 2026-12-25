@@ -262,7 +262,7 @@ cli({
         // POST row: question
         const qBody = htmlToText(question.body || '');
         const qTextParts = [
-            question.title || '',
+            decodeEntities(question.title),
             qBody,
             question.link || '',
         ].filter(Boolean);
