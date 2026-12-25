@@ -31,6 +31,12 @@ describe('network-cache', () => {
         expect(path.basename(p)).toBe('twitter_agent_1.json');
     });
 
+    it('gives every non-ASCII session its own file', () => {
+        const names = ['工作', '购物', 'café', 'caf_', '工作'.repeat(200)].map((s) => path.basename(getCachePath(s, baseDir)));
+        expect(new Set(names).size).toBe(names.length);
+        for (const name of names) expect(name).toMatch(/^[a-zA-Z0-9_-]{1,120}\.json$/);
+    });
+
     it('round-trips entries through save + load', () => {
         saveNetworkCache('ws', [makeEntry('UserTweets'), makeEntry('UserByScreenName')], baseDir);
         const res = loadNetworkCache('ws', { baseDir });

@@ -12,7 +12,7 @@
 
 import * as fs from 'node:fs';
 import * as path from 'node:path';
-import { getOpenCliCacheDir } from '../config-paths.js';
+import { getSessionCachePath } from '../config-paths.js';
 import type { SafeNetworkRequest } from './network-request.js';
 
 export const DEFAULT_TTL_MS = 24 * 60 * 60 * 1000;
@@ -44,13 +44,8 @@ export interface NetworkCacheFile {
     entries: CachedNetworkEntry[];
 }
 
-function getDefaultCacheDir(): string {
-    return getOpenCliCacheDir();
-}
-
-export function getCachePath(session: string, baseDir: string = getDefaultCacheDir()): string {
-    const safe = session.replace(/[^a-zA-Z0-9_-]+/g, '_');
-    return path.join(baseDir, 'browser-network', `${safe}.json`);
+export function getCachePath(session: string, baseDir?: string): string {
+    return getSessionCachePath('browser-network', session, baseDir);
 }
 
 export function saveNetworkCache(

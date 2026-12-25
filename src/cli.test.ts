@@ -1816,6 +1816,26 @@ describe('browser tab targeting commands', () => {
     expect(consoleLogSpy.mock.calls.flat().join('\n')).toContain('"selected":"tab-2"');
   });
 
+  it('keeps the selected tab of one non-ASCII session when another one runs', async () => {
+    const work = { ...browserState.page, session: '工作' } as unknown as IPage;
+    const shop = {
+      ...browserState.page,
+      session: '购物',
+      tabs: vi.fn().mockResolvedValue([{ index: 0, page: 'shop-1', url: 'https://shop.example', title: 'shop', active: true }]),
+    } as unknown as IPage;
+    const run = (page: IPage, session: string, ...args: string[]) => {
+      browserState.page = page;
+      return createProgram('', '').parseAsync(['node', 'opencli', 'browser', '--session', session, ...args]);
+    };
+
+    await run(work, '工作', 'tab', 'select', 'tab-2');
+    await run(shop, '购物', 'eval', 'document.title');
+    vi.mocked(work.setActivePage as any).mockClear();
+    await run(work, '工作', 'eval', 'document.title');
+
+    expect(work.setActivePage).toHaveBeenCalledWith('tab-2');
+  });
+
   it('clears a saved default target when it is no longer present in the current session', async () => {
     const cacheDir = String(process.env.OPENCLI_CACHE_DIR);
     const program = createProgram('', '');

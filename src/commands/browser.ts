@@ -2,7 +2,7 @@ import { Command, InvalidArgumentError } from 'commander';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import { getOpenCliCacheDir } from '../config-paths.js';
+import { getSessionCachePath } from '../config-paths.js';
 import { runResolve } from '../browser/base-page.js';
 import { withBrowserCommand } from '../browser/command-scope.js';
 import { DEFAULT_BROWSER_CONNECT_TIMEOUT } from '../browser/config.js';
@@ -300,13 +300,8 @@ type BrowserTabSummary = {
   page?: string;
 };
 
-function getBrowserCacheDir(): string {
-  return getOpenCliCacheDir();
-}
-
 function getBrowserTargetStatePath(scope: string): string {
-  const safeSession = scope.replace(/[^a-zA-Z0-9_-]+/g, '_');
-  return path.join(getBrowserCacheDir(), 'browser-state', `${safeSession}.json`);
+  return getSessionCachePath('browser-state', scope);
 }
 
 function loadBrowserTargetState(scope: string): BrowserTargetState | null {

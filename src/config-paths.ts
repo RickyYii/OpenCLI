@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -26,4 +27,15 @@ export function getOpenCliCacheDir(homeDir?: string): string {
   const override = process.env.OPENCLI_CACHE_DIR?.trim();
   if (override) return path.resolve(override);
   return path.join(getOpenCliConfigDir(homeDir), 'cache');
+}
+
+/** Per-session cache file: `<cacheDir>/<kind>/<name>.json`. */
+export function getSessionCachePath(kind: string, scope: string, baseDir: string = getOpenCliCacheDir()): string {
+  let name = scope.replace(/[^a-zA-Z0-9_-]+/g, '_');
+  // Every non-ASCII character becomes `_`, so `工作` and `购物` would share one
+  // file. Such names also get a digest; ASCII names keep the file they have.
+  if (/[^\x00-\x7f]/.test(scope)) {
+    name = `${name.slice(0, 100)}-${createHash('sha256').update(scope).digest('hex').slice(0, 12)}`;
+  }
+  return path.join(baseDir, kind, `${name}.json`);
 }
