@@ -92,7 +92,7 @@ vi.mock('node:child_process', async () => {
   };
 });
 
-import { createProgram, findPackageRoot, normalizeVerifyRows, resolveBrowserVerifyInvocation, selectFreshByTimestamp } from './cli.js';
+import { createProgram, findPackageRoot, normalizeVerifyRows, resolveBrowserVerifyInvocation, runCli, selectFreshByTimestamp } from './cli.js';
 
 describe('createProgram root help descriptions', () => {
   function descriptionFor(program: ReturnType<typeof createProgram>, name: string): string | undefined {
@@ -701,6 +701,47 @@ describe('createProgram root help descriptions', () => {
     } finally {
       process.argv = argv;
     }
+  });
+});
+
+describe('missing subcommands and the help command', () => {
+  async function run(...args: string[]) {
+    const { argv, exitCode } = process;
+    const { log } = console;
+    const { write } = process.stdout;
+    const out: string[] = [];
+    console.log = text => { out.push(String(text)); };
+    process.stdout.write = text => { out.push(String(text)); return true; };
+    process.argv = ['node', 'opencli', ...args];
+    process.exitCode = undefined;
+    try {
+      await runCli('', '');
+      return { stdout: out.join(''), exitCode: process.exitCode };
+    } finally {
+      console.log = log;
+      process.stdout.write = write;
+      process.argv = argv;
+      process.exitCode = exitCode;
+    }
+  }
+
+  it.each([
+    [['daemon'], 'missing_command', 'Missing command after "opencli daemon".', 'Run opencli daemon --help to see its commands.'],
+    [[], 'missing_command', 'Missing command after "opencli".', 'Run opencli --help to see its commands.'],
+    [['help', 'nosuch'], 'unknown_command', 'Unknown command: nosuch', 'Run opencli --help to see its commands.'],
+  ])('reports an actionable usage error for %j', async (args, code, message, hint) => {
+    const result = await run(...args);
+
+    expect(JSON.parse(result.stdout)).toEqual({ ok: false, error: { code, message, hint, exitCode: 2 } });
+    expect(result.exitCode).toBe(2);
+  });
+
+  it('prints only help and succeeds for an explicit help command', async () => {
+    const result = await run('daemon', 'help');
+
+    expect(result.stdout).toMatch(/^Usage: opencli daemon/);
+    expect(result.stdout).not.toContain('"ok"');
+    expect(result.exitCode).toBeUndefined();
   });
 });
 

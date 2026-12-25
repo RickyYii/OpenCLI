@@ -226,7 +226,7 @@ export function leadingPositionalFromUsage(command: Command): string | null {
   return match ? match[1] : null;
 }
 
-function commanderPath(command: Command): string[] {
+export function commanderPath(command: Command): string[] {
   const parts: string[] = [];
   let current: Command | null = command;
   while (current) {

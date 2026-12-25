@@ -17,7 +17,7 @@ import { registerListCommand } from './commands/list.js';
 import { registerProfileCommands } from './commands/profile.js';
 import { printCompletionScript } from './completion.js';
 import { CliError, EXIT_CODES } from './errors.js';
-import { formatRootAdapterHelpText, installCommanderNamespaceStructuredHelp, installStructuredHelp, rootHelpData, type RootAdapterGroups } from './help.js';
+import { commanderPath, formatRootAdapterHelpText, installCommanderNamespaceStructuredHelp, installStructuredHelp, rootHelpData, type RootAdapterGroups } from './help.js';
 import { normalizeOutputFormat, OUTPUT_FORMAT_HELP } from './output-format.js';
 import { render as renderOutput } from './output.js';
 import { findPackageRoot } from './package-paths.js';
@@ -54,7 +54,19 @@ export function createProgram(BUILTIN_CLIS: string, USER_CLIS: string): Command 
     .option('--profile <name>', 'Chrome profile/context alias for Browser Bridge commands')
     .enablePositionalOptions()
     .exitOverride()
-    .configureOutput({ writeErr: () => {} });
+    .configureOutput({ writeErr: () => {} })
+    // Commander answers a missing or unknown subcommand with help on stderr. Report it like other usage errors.
+    .addHelpText('beforeAll', ({ error, command }) => {
+      if (!error) return '';
+      const path = commanderPath(command).join(' ');
+      const unknown = command.args[1]; // `help <unknown>`
+      throw new CliError(
+        unknown ? 'unknown_command' : 'missing_command',
+        unknown ? `Unknown command: ${unknown}` : `Missing command after "${path}".`,
+        `Run ${path} --help to see its commands.`,
+        EXIT_CODES.USAGE_ERROR,
+      );
+    });
 
   registerListCommand(program);
 
@@ -206,7 +218,7 @@ export async function runCli(BUILTIN_CLIS: string, USER_CLIS: string): Promise<v
   try { await createProgram(BUILTIN_CLIS, USER_CLIS).parseAsync(); }
   catch (error) {
     const code = (error as { code?: string }).code;
-    if (code === 'commander.helpDisplayed' || code === 'commander.version') return;
+    if (code === 'commander.help' || code === 'commander.helpDisplayed' || code === 'commander.version') return;
     emitFailure(error);
   }
 }
