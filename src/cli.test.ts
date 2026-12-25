@@ -2249,6 +2249,31 @@ describe('browser network command', () => {
     expect(out.entries[0].key).toBe('GET example.com/page-fragment');
   });
 
+  it('--failed and --since only narrow the output: the other drained requests stay available', async () => {
+    const entry = (name: string, status: number, ago: number) => ({
+      url: `https://api.example.com/${name}`,
+      method: 'GET',
+      responseStatus: status,
+      responseContentType: 'application/json',
+      responsePreview: JSON.stringify({ name }),
+      timestamp: Date.now() - ago,
+    });
+    browserState.page!.readNetworkCapture = vi.fn()
+      .mockResolvedValueOnce([entry('ok', 200, 0), entry('old', 200, 180_000), entry('boom', 500, 0)])
+      .mockResolvedValue([]);
+    const network = (...args: string[]) => createProgram('', '').parseAsync(['node', 'opencli', 'browser', '--session', 'test', 'network', ...args]);
+
+    await network('--failed', '--since', '60s');
+    expect(lastJsonLog().entries.map((e: any) => e.key)).toEqual(['GET api.example.com/boom']);
+
+    await network();
+    expect(lastJsonLog().entries.map((e: any) => e.key)).toEqual([
+      'GET api.example.com/ok', 'GET api.example.com/old', 'GET api.example.com/boom',
+    ]);
+    await network('--detail', 'GET api.example.com/old');
+    expect(lastJsonLog().body).toEqual({ name: 'old' });
+  });
+
   it('--detail exposes sanitized request context without credential values', async () => {
     browserState.page!.readNetworkCapture = vi.fn().mockResolvedValue([
       {

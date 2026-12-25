@@ -4235,15 +4235,12 @@ export function registerBrowserCommands(program: Command): Command {
         return;
       }
 
-      let selectedRaw = filterByTimeWindow(rawItems, { sinceMs, untilMs });
-      if (opts.failed) selectedRaw = selectedRaw.filter((item) => item.status === 0 || item.status >= 400);
-
       // The live CDP buffer is a destructive drain. Assign keys and persist
-      // the selected raw batch before applying display-only MIME/static/shape
-      // filters, otherwise a default call permanently destroys RSC and other
-      // non-standard responses before a later --all / --detail can inspect it.
-      const keyed = assignKeys(selectedRaw);
-      let cacheEntries: CachedNetworkEntry[] = keyed.map((it) => ({
+      // the whole raw batch before applying any display filter (--since, --until,
+      // --failed, MIME/static/shape), otherwise one filtered call permanently
+      // destroys what a later --all / --detail should still be able to inspect.
+      const keyed = assignKeys(rawItems);
+      let batch: CachedNetworkEntry[] = keyed.map((it) => ({
         key: it.key,
         url: it.url,
         method: it.method,
@@ -4266,11 +4263,12 @@ export function registerBrowserCommands(program: Command): Command {
       if (rawItems.length === 0) {
         const cached = loadNetworkCache(cacheScope, { ttlMs });
         if (cached.status === 'ok' && cached.file) {
-          cacheEntries = filterByTimeWindow(cached.file.entries, { sinceMs, untilMs });
-          if (opts.failed) cacheEntries = cacheEntries.filter((item) => item.status === 0 || item.status >= 400);
+          batch = cached.file.entries;
           reusedCache = true;
         }
       }
+      let cacheEntries = filterByTimeWindow(batch, { sinceMs, untilMs });
+      if (opts.failed) cacheEntries = cacheEntries.filter((item) => item.status === 0 || item.status >= 400);
 
       const displayEntries = opts.all ? cacheEntries : filterNetworkItems(cacheEntries);
       const filteredOut = (reusedCache ? cacheEntries.length : rawItems.length) - displayEntries.length;
@@ -4279,7 +4277,7 @@ export function registerBrowserCommands(program: Command): Command {
       let cacheWarning: string | null = null;
       if (!reusedCache && rawItems.length > 0) {
         try {
-          saveNetworkCache(cacheScope, cacheEntries);
+          saveNetworkCache(cacheScope, batch);
         } catch (err) {
           cacheWarning = `Could not persist capture cache: ${(err as Error).message}. --detail lookups may miss this capture.`;
         }
