@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { executePipeline } from '@jackwener/opencli/pipeline';
 import { getRegistry } from '@jackwener/opencli/registry';
 
 import './hot.js';
@@ -15,6 +16,18 @@ afterEach(() => {
 });
 
 describe('stackoverflow listing adapters surface question_id/tags/views/owner', () => {
+    it.each(['C# async deadlock', 'AT&T syntax', 'c++ vector', '100% cpu'])('stackoverflow/search sends %j as one query value', async (query) => {
+        const fetchMock = vi.fn().mockResolvedValue(new Response('{"items":[]}'));
+        vi.stubGlobal('fetch', fetchMock);
+
+        await executePipeline(null, getRegistry().get('stackoverflow/search').pipeline, { args: { query, limit: 5 } });
+
+        const url = new URL(fetchMock.mock.calls[0][0]);
+        expect(url.searchParams.get('q')).toBe(query);
+        expect(url.searchParams.get('site')).toBe('stackoverflow');
+        expect(url.searchParams.get('pagesize')).toBe('5');
+    });
+
     it('stackoverflow/tag exposes id so rows round-trip into read <id>', async () => {
         const cmd = getRegistry().get('stackoverflow/tag');
         expect(cmd?.columns).toEqual([

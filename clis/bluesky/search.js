@@ -14,7 +14,7 @@ cli({
     columns: ['rank', 'handle', 'name', 'followers', 'description'],
     pipeline: [
         { fetch: {
-                url: 'https://public.api.bsky.app/xrpc/app.bsky.actor.searchActors?q=${{ args.query }}&limit=${{ args.limit }}',
+                url: 'https://public.api.bsky.app/xrpc/app.bsky.actor.searchActors?q=${{ args.query | urlencode }}&limit=${{ args.limit }}',
             } },
         { select: 'actors' },
         { map: {

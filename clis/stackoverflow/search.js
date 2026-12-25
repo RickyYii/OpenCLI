@@ -14,7 +14,7 @@ cli({
     columns: ['rank', 'id', 'title', 'score', 'answers', 'views', 'is_answered', 'tags', 'author', 'creation_date', 'url'],
     pipeline: [
         { fetch: {
-                url: 'https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${{ args.query }}&site=stackoverflow&pagesize=${{ args.limit }}',
+                url: 'https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q=${{ args.query | urlencode }}&site=stackoverflow&pagesize=${{ args.limit }}',
             } },
         { select: 'items' },
         { map: {

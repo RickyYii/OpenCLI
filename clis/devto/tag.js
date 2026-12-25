@@ -18,7 +18,7 @@ cli({
     ],
     columns: ['rank', 'id', 'title', 'author', 'reactions', 'comments', 'reading_time', 'published_at', 'tags', 'url'],
     pipeline: [
-        { fetch: { url: 'https://dev.to/api/articles?tag=${{ args.tag }}&per_page=${{ args.limit }}' } },
+        { fetch: { url: 'https://dev.to/api/articles?tag=${{ args.tag | urlencode }}&per_page=${{ args.limit }}' } },
         { map: {
                 rank: '${{ index + 1 }}',
                 id: '${{ item.id }}',
