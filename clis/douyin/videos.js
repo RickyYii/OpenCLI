@@ -120,7 +120,7 @@ cli({
             collect_count: v.statistics?.collect_count ?? 0,
             share_count: v.statistics?.share_count ?? 0,
             duration: v.duration ?? 0,
-            create_time: new Date((v.create_time ?? v.public_time ?? 0) * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Tokyo' }),
+            create_time: new Date((v.create_time ?? v.public_time ?? 0) * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }),
         }));
     },
 });

@@ -305,7 +305,7 @@ cli({
         if (!awemeId || ids.some(id => id !== awemeId)) throw unknown();
         const url = `https://www.douyin.com/video/${awemeId}`;
         const publishTimeStr = new Date(timingTs * 1000).toLocaleString('zh-CN', {
-            timeZone: 'Asia/Tokyo',
+            timeZone: 'Asia/Shanghai',
         });
         return [
             {

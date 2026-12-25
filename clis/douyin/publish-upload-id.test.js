@@ -57,10 +57,11 @@ describe('douyin publish upload identifier handling', () => {
     const cmd = getRegistry().get('douyin/publish');
     if (!cmd) throw new Error('douyin publish command not registered');
 
-    await cmd.func({}, {
+    const chinaTime = new Date(Date.now() + 11 * 60 * 60 * 1000).toISOString().slice(0, 19);
+    const [row] = await cmd.func({}, {
       video,
       title: 'OpenCLI自测',
-      schedule: new Date(Date.now() + 3 * 60 * 60 * 1000).toISOString(),
+      schedule: `${chinaTime}+08:00`,
       caption: '',
       visibility: 'private',
       no_safety_check: true,
@@ -75,6 +76,7 @@ describe('douyin publish upload identifier handling', () => {
     expect(createCall?.[3]?.body.item.common.video_id).toBe('canonical-video-id');
     expect(createCall?.[3]?.body.item.common.video_id).not.toBe('object-key-returned-by-complete');
     expect(createCall?.[3]?.body.item.common.text).toBe('OpenCLI自测');
+    expect(row.publish_time).toContain(chinaTime.slice(11));
   });
 
   it('keeps title-prefixed publish text and hashtag offsets aligned for create_v2', async () => {

@@ -18,7 +18,7 @@ cli({
         return items.map((v) => ({
             aweme_id: v.aweme_id,
             title: v.desc,
-            create_time: new Date(v.create_time * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Tokyo' }),
+            create_time: new Date(v.create_time * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' }),
         }));
     },
 });

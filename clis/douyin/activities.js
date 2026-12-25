@@ -16,7 +16,7 @@ cli({
             activity_id: a.activity_id,
             title: a.title ?? a.activity_name ?? '',
             end_time: typeof a.end_time === 'number'
-                ? new Date(a.end_time * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Tokyo' })
+                ? new Date(a.end_time * 1000).toLocaleString('zh-CN', { timeZone: 'Asia/Shanghai' })
                 : (a.show_end_time ?? ''),
         }));
     },

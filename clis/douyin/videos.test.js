@@ -7,6 +7,8 @@ vi.mock('./_shared/browser-fetch.js', () => ({
 }));
 import { getRegistry } from '@jackwener/opencli/registry';
 import './videos.js';
+import './drafts.js';
+import './activities.js';
 
 function getCommand() {
     const command = [...getRegistry().values()].find((cmd) => cmd.site === 'douyin' && cmd.name === 'videos');
@@ -80,5 +82,16 @@ describe('douyin videos', () => {
         const rows = await command.func({}, { limit: 20, status: 'all' });
         expect(rows.map((r) => r.aweme_id)).toEqual(['1']);
         expect(browserFetchMock).toHaveBeenCalledTimes(2);
+    });
+    it('prints creator-center times in China time', async () => {
+        const seconds = Date.parse('2026-12-27T10:00:00+08:00') / 1000;
+        const run = async (name, response) => {
+            browserFetchMock.mockResolvedValueOnce(response);
+            return (await getRegistry().get(`douyin/${name}`).func({}, { limit: 1, status: 'all' }))[0];
+        };
+        const item = work('1', { create_time: seconds });
+        expect((await run('videos', { aweme_list: [item] })).create_time).toMatch(/27\D+10:00:00$/);
+        expect((await run('drafts', { aweme_list: [item] })).create_time).toMatch(/27\D+10:00:00$/);
+        expect((await run('activities', { activity_list: [{ activity_id: 1, title: 'a', end_time: seconds }] })).end_time).toMatch(/27\D+10:00:00$/);
     });
 });
