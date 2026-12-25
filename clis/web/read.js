@@ -19,6 +19,10 @@ import { downloadArticle } from '@jackwener/opencli/download/article-download';
 const NETWORK_IDLE_QUIET_MS = 1000;
 const NETWORK_IDLE_POLL_MS = 500;
 const MIN_NON_STRUCTURAL_IFRAME_TEXT_CHARS = 50;
+// A dash is a site separator when a space is next to it. Chinese, Japanese and Korean titles often have
+// none ("标题-站点", "安装 Python-CSDN博客"), but "COVID-19", "歼-20" and "2026-12-25" are one word.
+const CJK = String.raw`[\p{sc=Han}\p{sc=Hiragana}\p{sc=Katakana}\p{sc=Hangul}]`;
+const SITE_SUFFIX = String.raw`\s*(?:\||(?<=\s)[\-–—]|[\-–—](?=\s)|(?<=${CJK})[\-–—](?!\d+$)|[\-–—](?=${CJK}|[A-Z]{2,}${CJK}))\s*[^|\-–—]{1,30}$`;
 
 function sleep(ms) {
     return new Promise(resolve => setTimeout(resolve, ms));
@@ -233,7 +237,7 @@ function buildRenderAwareExtractorJs(options) {
         if (ogTitle) result.title = ogTitle.getAttribute('content')?.trim() || '';
         if (!result.title) result.title = document.title?.trim() || '';
         if (!result.title) result.title = document.querySelector('h1')?.textContent?.trim() || 'untitled';
-        result.title = result.title.replace(/\\s*[|\\-–—]\\s*[^|\\-–—]{1,30}$/, '').trim();
+        result.title = result.title.replace(/${SITE_SUFFIX}/u, '').trim();
 
         const authorMeta = document.querySelector('meta[name="author"], meta[property="article:author"], meta[name="twitter:creator"]');
         result.author = authorMeta?.getAttribute('content')?.trim() || '';

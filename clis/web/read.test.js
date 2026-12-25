@@ -235,6 +235,23 @@ describe('web/read render-aware helpers', () => {
         }
     });
 
+    it.each([
+        ['COVID-19', 'COVID-19'],
+        ['Release notes 2026-12-25', 'Release notes 2026-12-25'],
+        ['Meet Spider-Man - Marvel', 'Meet Spider-Man'],
+        ['State-of-the-art GPT-4 | Example', 'State-of-the-art GPT-4'],
+        ['Example Article – Example', 'Example Article'],
+        ['第3-5章-示例网', '第3-5章'],
+        ['标题—示例网', '标题'],
+        ['如何安装 Python-CSDN博客', '如何安装 Python'],
+        ['COVID-19疫苗指南', 'COVID-19疫苗指南'],
+        ['歼-20', '歼-20'],
+    ])('strips a site suffix but no hyphenated word from the title %s', (title, expected) => {
+        const dom = new JSDOM(`<title>${title}</title><main><p>text</p></main>`, { runScripts: 'outside-only' });
+        expect(dom.window.eval(__test__.buildRenderAwareExtractorJs({ frames: 'none' })).title).toBe(expected);
+        dom.window.close();
+    });
+
     it('merges accessible same-origin iframe bodies into the extracted HTML', () => {
         const dom = new JSDOM(`
           <main>
