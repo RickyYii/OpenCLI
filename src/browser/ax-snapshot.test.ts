@@ -28,6 +28,29 @@ describe('AX snapshot prototype', () => {
     });
   });
 
+  it('keeps the visible nodes below the wrappers Chrome marks as ignored', () => {
+    // Trimmed from a real tree: <html>, <body> and layout <div>s are all ignored.
+    const wrapper = (nodeId: string, childIds: string[]) => ({ nodeId, ignored: true, role: { value: 'none' }, childIds, backendDOMNodeId: Number(nodeId) });
+    const tree = {
+      nodes: [
+        { nodeId: '1', ignored: false, role: { value: 'RootWebArea' }, name: { value: 'Shop' }, childIds: ['2'], backendDOMNodeId: 1 },
+        wrapper('2', ['3']),
+        wrapper('3', ['4', '6', '8']),
+        { nodeId: '4', ignored: false, role: { value: 'heading' }, name: { value: 'Fake shop' }, childIds: [], backendDOMNodeId: 4 },
+        wrapper('6', ['7']),
+        { nodeId: '7', ignored: false, role: { value: 'button' }, name: { value: 'Checkout' }, childIds: [], backendDOMNodeId: 7 },
+        // aria-hidden: Chrome ignores the whole subtree, so nothing may surface.
+        wrapper('8', ['9']),
+        wrapper('9', []),
+      ],
+    };
+
+    expect(buildAxSnapshot(tree).text.split('\n')).toEqual([
+      'source: ax', '---', 'RootWebArea "Shop"', '  [1]heading "Fake shop"', '  [2]button "Checkout"', '---', 'interactive: 2',
+    ]);
+    expect(buildAxSnapshot(tree, { target: 'role=button' }).text).toContain('[1]button "Checkout"');
+  });
+
   it('tracks nth only for duplicate role/name pairs', () => {
     const result = buildAxSnapshot({
       nodes: [
@@ -56,6 +79,22 @@ describe('AX snapshot prototype', () => {
     });
 
     expect(replacement).toMatchObject({ ref: '2', backendNodeId: 42, role: 'button', name: 'Save', nth: 1 });
+  });
+
+  it('finds the replacement of a duplicate in the order the snapshot numbered it', () => {
+    // Chrome lists nodes by depth: the shallow second button comes first.
+    const button = (nodeId: string, backendDOMNodeId: number) => ({ nodeId, role: { value: 'button' }, name: { value: 'Buy' }, backendDOMNodeId });
+    const tree = (first: number, second: number) => ({
+      nodes: [
+        { nodeId: '1', role: { value: 'RootWebArea' }, childIds: ['2', '3'] },
+        { nodeId: '2', role: { value: 'region' }, name: { value: 'First' }, childIds: ['4'] },
+        button('3', second),
+        button('4', first),
+      ],
+    });
+    const [firstBuy] = [...buildAxSnapshot(tree(10, 20)).refs.values()].filter((ref) => ref.role === 'button');
+    expect(firstBuy.backendNodeId).toBe(10);
+    expect(findAxRefReplacement(tree(11, 21), firstBuy)?.backendNodeId).toBe(11);
   });
 
   it('combines frame AX trees while keeping ref metadata frame-scoped', () => {
@@ -160,8 +199,9 @@ describe('AX snapshot prototype', () => {
     expect(scoped.text).not.toContain('Sidebar');
     expect(scoped.text).not.toContain('Home');
 
-    // Scoping by ref token ("e1" -> Sidebar navigation)
-    const scopedByRef = buildAxSnapshot(tree, { target: 'e1' });
+    // Scoping by ref token uses the numbers the snapshot prints
+    expect(buildAxSnapshot(tree).text).toContain('[2]navigation "Sidebar"');
+    const scopedByRef = buildAxSnapshot(tree, { target: 'e2' });
     expect(scopedByRef.text).toContain('navigation "Sidebar"');
     expect(scopedByRef.text).toContain('link "Home"');
     expect(scopedByRef.text).not.toContain('Confirm Delete');

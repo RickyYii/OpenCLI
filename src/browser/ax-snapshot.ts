@@ -248,7 +248,19 @@ function prepareAxTree(axTree: unknown, frame?: BrowserRef['frame']): PreparedAx
   const rawNodes = Array.isArray((axTree as { nodes?: unknown[] } | null)?.nodes)
     ? ((axTree as { nodes: unknown[] }).nodes as AxNode[])
     : [];
-  const nodes = rawNodes.filter((node) => node && !node.ignored);
+  // Chrome marks layout wrappers, including <html> and <body>, as ignored but
+  // still hangs the visible nodes below them: put those in the wrapper's place.
+  const ignoredChildIds = new Map<string, string[]>();
+  for (const node of rawNodes) {
+    if (node?.ignored && typeof node.nodeId === 'string') ignoredChildIds.set(node.nodeId, node.childIds ?? []);
+  }
+  const visibleChildIds = (ids: string[]): string[] => ids.flatMap((id) => {
+    const inner = ignoredChildIds.get(id);
+    return inner ? visibleChildIds(inner) : [id];
+  });
+  const nodes = rawNodes
+    .filter((node) => node && !node.ignored)
+    .map((node) => ({ ...node, childIds: visibleChildIds(node.childIds ?? []) }));
   const byId = new Map<string, AxNode>();
   const parentIds = new Set<string>();
   for (const node of nodes) {
@@ -468,10 +480,6 @@ function locateTargetAxSubtree(
       const matchedSlot = role.toLowerCase() === 'iframe' ? matchChildFrameSlot(node, childSlots) : null;
       if (matchedSlot) matchedSlot.spliced = true;
 
-      if (shouldRef(role, name, node.backendDOMNodeId)) {
-        currentRef++;
-        if (currentRef === wantRef) return { prepared, node };
-      }
       for (const childId of node.childIds ?? []) {
         const hit = searchByRef(prepared, prepared.byId.get(childId));
         if (hit) return hit;
@@ -480,6 +488,11 @@ function locateTargetAxSubtree(
         const childPrep = prepareAxTree(matchedSlot.entry.tree, matchedSlot.entry.frame);
         const hit = searchByRef(childPrep, childPrep.root);
         if (hit) return hit;
+      }
+      // Same order as renderPreparedAxTree: descendants are numbered first.
+      if (shouldRef(role, name, node.backendDOMNodeId)) {
+        currentRef++;
+        if (currentRef === wantRef) return { prepared, node };
       }
       return null;
     }
@@ -529,23 +542,20 @@ function locateTargetAxSubtree(
 }
 
 export function findAxRefReplacement(axTree: unknown, ref: BrowserRef): BrowserRef | null {
-  const nodes = Array.isArray((axTree as { nodes?: unknown[] } | null)?.nodes)
-    ? ((axTree as { nodes: unknown[] }).nodes as AxNode[])
-    : [];
-  const targetNth = ref.nth ?? 0;
-  let seen = 0;
-  for (const node of nodes) {
-    if (!node || node.ignored) continue;
-    const role = axString(node.role);
-    const name = cleanText(axString(node.name));
-    if (role !== ref.role || name !== ref.name) continue;
-    if (seen === targetNth) {
-      if (typeof node.backendDOMNodeId !== 'number') return null;
-      return { ...ref, backendNodeId: node.backendDOMNodeId };
-    }
-    seen++;
-  }
-  return null;
+  const { nodes, byId, root } = prepareAxTree(axTree);
+  // Count in the order the snapshot numbered them (descendants first); Chrome
+  // lists nodes by depth, which would swap two equally named buttons.
+  const ordered = new Set<AxNode>();
+  const walk = (node: AxNode | undefined): void => {
+    if (!node) return;
+    for (const childId of node.childIds ?? []) walk(byId.get(childId));
+    ordered.add(node);
+  };
+  walk(root);
+  const matches = [...ordered.values(), ...nodes.filter((node) => !ordered.has(node))]
+    .filter((node) => axString(node.role) === ref.role && cleanText(axString(node.name)) === ref.name);
+  const backendNodeId = matches[ref.nth ?? 0]?.backendDOMNodeId;
+  return typeof backendNodeId === 'number' ? { ...ref, backendNodeId } : null;
 }
 
 function shouldRef(role: string, name: string, backendNodeId: unknown): backendNodeId is number {

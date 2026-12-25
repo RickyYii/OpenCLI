@@ -858,10 +858,9 @@ export abstract class BasePage implements IPage, InternalLocatorHost {
     return res ? { matches_n: res.matches_n, match_level: res.match_level, click_method: 'ax' } : null;
   }
 
-  private async persistAxRefsInPage(
-    cdp: (method: string, params?: Record<string, unknown>) => Promise<unknown>,
-    refs: Map<string, BrowserRef>,
-  ): Promise<void> {
+  // These three go through evaluate(): the extension rejects a raw CDP
+  // Runtime.evaluate, so the refs would never reach the page.
+  private async persistAxRefsInPage(refs: Map<string, BrowserRef>): Promise<void> {
     const payload: Record<string, BrowserRef> = {};
     for (const [key, entry] of refs.entries()) {
       payload[key] = {
@@ -873,24 +872,18 @@ export abstract class BasePage implements IPage, InternalLocatorHost {
         ...(entry.frame ? { frame: entry.frame } : {}),
       };
     }
-    await cdp.call(this, 'Runtime.evaluate', {
-      expression: `(() => { window.__opencli_ax_refs = ${JSON.stringify(payload)}; delete window.__opencli_ref_identity; return true; })()`,
-      returnByValue: true,
-    }).catch(recoverProbe);
+    await this.evaluate(
+      `(() => { window.__opencli_ax_refs = ${JSON.stringify(payload)}; delete window.__opencli_ref_identity; return true; })()`,
+    ).catch(recoverProbe);
   }
 
   private async persistSingleAxRefInPage(entry: BrowserRef): Promise<void> {
-    const cdp = (this as IPage).cdp;
-    if (typeof cdp !== 'function') return;
-    await cdp.call(this, 'Runtime.evaluate', {
-      expression: `(() => {
-        if (window.__opencli_ax_refs && typeof window.__opencli_ax_refs === 'object') {
-          window.__opencli_ax_refs[${JSON.stringify(entry.ref)}] = ${JSON.stringify(entry)};
-        }
-        return true;
-      })()`,
-      returnByValue: true,
-    }).catch(recoverProbe);
+    await this.evaluate(`(() => {
+      if (window.__opencli_ax_refs && typeof window.__opencli_ax_refs === 'object') {
+        window.__opencli_ax_refs[${JSON.stringify(entry.ref)}] = ${JSON.stringify(entry)};
+      }
+      return true;
+    })()`).catch(recoverProbe);
   }
 
   private async getOrLoadAxRef(rawRef: string): Promise<BrowserRef | null> {
@@ -899,43 +892,14 @@ export abstract class BasePage implements IPage, InternalLocatorHost {
     const inMem = this._axRefs.get(norm.ref);
     if (inMem) return inMem;
 
-    const cdp = (this as IPage).cdp;
-    if (typeof cdp === 'function') {
-      const evaluated = await cdp.call(this, 'Runtime.evaluate', {
-        expression: '(typeof window !== "undefined" && window.__opencli_ax_refs) || null',
-        returnByValue: true,
-      }).catch(recoverProbe) as { result?: { value?: unknown } } | Record<string, unknown> | null;
-
-      const mapCandidate = evaluated && typeof evaluated === 'object' && 'result' in evaluated
-        ? (evaluated as { result?: { value?: unknown } }).result?.value
-        : evaluated;
-
-      if (mapCandidate && typeof mapCandidate === 'object') {
-        for (const [k, val] of Object.entries(mapCandidate as Record<string, unknown>)) {
-          if (isValidPersistedBrowserRef(val)) {
-            this._axRefs.set(k, val);
-          }
-        }
-      }
-      if (this._axRefs.has(norm.ref)) {
-        return this._axRefs.get(norm.ref) ?? null;
-      }
+    const persisted = await this.evaluate(
+      '(typeof window !== "undefined" && window.__opencli_ax_refs) || null',
+    ).catch(recoverProbe);
+    if (!persisted || typeof persisted !== 'object') return null;
+    for (const [key, entry] of Object.entries(persisted)) {
+      if (isValidPersistedBrowserRef(entry)) this._axRefs.set(key, entry);
     }
-
-    // Fallback for test doubles that expose window.__opencli_ax_refs via `evaluate` without `cdp` Runtime.evaluate result wrapping
-    try {
-      const rawEntry = await this.evaluate(
-        `(typeof window !== "undefined" && window.__opencli_ax_refs && window.__opencli_ax_refs[${JSON.stringify(norm.ref)}]) || null`,
-      );
-      if (isValidPersistedBrowserRef(rawEntry)) {
-        this._axRefs.set(norm.ref, rawEntry);
-        return rawEntry;
-      }
-    } catch (err) {
-      recoverProbe(err);
-    }
-
-    return null;
+    return this._axRefs.get(norm.ref) ?? null;
   }
 
   async materializeAxRefInPage(rawRef: string): Promise<{ matches_n: number; match_level: TargetMatchLevel } | null> {
@@ -2095,7 +2059,7 @@ export abstract class BasePage implements IPage, InternalLocatorHost {
         maxChars: opts.maxChars,
       });
       this._axRefs = built.refs;
-      await this.persistAxRefsInPage(cdp, built.refs);
+      await this.persistAxRefsInPage(built.refs);
       if (opts.returnMeta === true || built.truncated === true) {
         return {
           text: built.text,

@@ -371,7 +371,8 @@ describe('BasePage native input routing', () => {
     expect(page.cdp).toHaveBeenCalledWith('Page.getFrameTree', {});
     expect(page.cdp).toHaveBeenCalledWith('DOM.getBoxModel', { backendNodeId: 10 });
     expect(page.nativeClick).toHaveBeenCalledWith(30, 30);
-    expect(page.scripts).toHaveLength(0);
+    // Only the ref table is written; the click itself resolves nothing in the DOM.
+    expect(page.scripts).toEqual([expect.stringContaining('__opencli_ax_refs = ')]);
   });
 
   it('adds same-origin iframe AX refs and clicks them by frame-scoped backend node', async () => {
@@ -1116,11 +1117,8 @@ describe('Cross-process --source ax refs (__opencli_ax_refs) & snapshot options'
         if (method === 'Page.getFrameTree') {
           return { frameTree: { frame: { id: 'root', url: 'https://app.example/' } } };
         }
-        if (method === 'Runtime.evaluate') {
-          const expr = String(params?.expression ?? '');
-          const fn = new Function('window', `return (${expr});`);
-          return { result: { value: fn(sharedWindow) } };
-        }
+        // The extension's CDP allowlist has no Runtime.evaluate.
+        if (method === 'Runtime.evaluate') throw new Error('CDP method not permitted: Runtime.evaluate');
         if (method === 'DOM.getBoxModel' && params?.backendNodeId === 11) {
           return { model: { content: [10, 20, 90, 20, 90, 60, 10, 60] } };
         }
@@ -1133,6 +1131,10 @@ describe('Cross-process --source ax refs (__opencli_ax_refs) & snapshot options'
         }
         return {};
       });
+      const scripted = p.evaluate.bind(p) as (js: string) => Promise<unknown>;
+      p.evaluate = (async (js: string) => js.includes('__opencli_ax_refs')
+        ? new Function('window', `return (${js});`)(sharedWindow)
+        : scripted(js)) as typeof p.evaluate;
       return p;
     };
 
