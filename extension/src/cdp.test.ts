@@ -436,6 +436,32 @@ describe('cdp download waits', () => {
     expect(downloads.onChanged.removeListener).toHaveBeenCalledTimes(1);
   });
 
+  it('waits for the newest match instead of returning an older completed one', async () => {
+    const download = (id: number, state: string) => ({
+      id, filename: `/tmp/report-${id}.csv`, url: `https://app.example/export?id=${id}`, state, startTime: new Date().toISOString(),
+    }) as chrome.downloads.DownloadItem;
+    const mock = chromeMockForDownloads([download(2, 'in_progress'), download(1, 'complete')]);
+    vi.stubGlobal('chrome', mock.chrome);
+
+    const mod = await import('./cdp');
+    const promise = mod.waitForDownload('report', 1000);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    mock.setItem(download(2, 'complete'));
+    mock.emitChanged({ id: 2, state: { current: 'complete', previous: 'in_progress' } } as chrome.downloads.DownloadDelta);
+
+    await expect(promise).resolves.toMatchObject({ downloaded: true, id: 2, filename: '/tmp/report-2.csv' });
+  });
+
+  it('reports a newest match that already failed instead of an older completed one', async () => {
+    const download = (id: number, state: string) => ({
+      id, filename: `/tmp/report-${id}.csv`, url: `https://app.example/export?id=${id}`, state, startTime: new Date().toISOString(),
+    }) as chrome.downloads.DownloadItem;
+    vi.stubGlobal('chrome', chromeMockForDownloads([download(2, 'interrupted'), download(1, 'complete')]).chrome);
+
+    const mod = await import('./cdp');
+    await expect(mod.waitForDownload('report', 1000)).resolves.toMatchObject({ downloaded: false, id: 2, state: 'interrupted' });
+  });
+
   it('waits for a matching in-progress download to complete', async () => {
     const mock = chromeMockForDownloads();
     vi.stubGlobal('chrome', mock.chrome);

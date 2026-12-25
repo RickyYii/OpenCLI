@@ -613,9 +613,10 @@ export async function waitForDownload(pattern: string = '', timeoutMs: number = 
       startedAfter: new Date(startedAt - Math.max(timeout, 1000)).toISOString(),
     }).then((recent) => {
       if (done) return;
-      const completed = recent.find((item) => item.state === 'complete' && matchesDownloadPattern(item, pattern));
-      if (completed) {
-        finish(downloadResult(completed, startedAt));
+      // An older finished file must not stand in for a newer match that is still in progress or failed.
+      const newest = recent.find((item) => matchesDownloadPattern(item, pattern));
+      if (newest && newest.state !== 'in_progress') {
+        finish(downloadResult(newest, startedAt));
         return;
       }
       for (const item of recent) {
