@@ -4636,7 +4636,7 @@
         "type": "int",
         "default": 20,
         "required": false,
-        "help": "Number of replies"
+        "help": "Maximum number of replies after the post itself"
       }
     ],
     "columns": [

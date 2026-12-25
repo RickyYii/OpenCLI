@@ -13,7 +13,7 @@
 | `opencli bluesky feeds` | Popular feed generators |
 | `opencli bluesky followers` | User's followers |
 | `opencli bluesky following` | Accounts a user follows |
-| `opencli bluesky thread` | Post thread with replies |
+| `opencli bluesky thread` | A post, then its replies, each followed by the replies to it (two levels). `--limit` counts replies, not the post itself |
 | `opencli bluesky starter-packs` | User's starter packs |
 
 ## Usage Examples
