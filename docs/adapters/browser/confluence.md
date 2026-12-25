@@ -71,5 +71,5 @@ opencli confluence update 123456 --file page.storage.html --representation stora
 ## Notes
 
 - `update` reads the current page version first and submits `version.number + 1`.
-- Markdown conversion covers headings, paragraphs, links, inline code, code blocks, flat and nested lists, and basic tables.
+- Markdown conversion covers headings, paragraphs, links, inline code, code blocks (also inside list items), flat and nested lists, and basic tables.
 - Expected auth, rate-limit, version-conflict, argument, and not-found failures are normalized to `CliError` subclasses.

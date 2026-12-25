@@ -458,12 +458,24 @@ function renderMarkdownTable(lines, start) {
     return { html: `<table><tbody>${htmlRows}</tbody></table>`, next: index };
 }
 
+function renderCodeMacro(codeLines) {
+    // "]]>" would end the CDATA section early and make the page body invalid XML.
+    const code = codeLines.join('\n').replaceAll(']]>', ']]]]><![CDATA[>');
+    return `<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[${code}]]></ac:plain-text-body></ac:structured-macro>`;
+}
+
+function indentWidth(whitespace) {
+    return whitespace.replace(/\t/g, '  ').length;
+}
+
 export function markdownToConfluenceStorage(markdown) {
     const lines = String(markdown ?? '').replace(/\r\n/g, '\n').split('\n');
     const out = [];
     let i = 0;
     let inCode = false;
+    let codeIndent = 0;
     let codeLines = [];
+    let afterBlank = false;
     const listStack = [];
 
     const closeOneList = () => {
@@ -479,6 +491,17 @@ export function markdownToConfluenceStorage(markdown) {
 
     const closeAllLists = () => {
         while (listStack.length) closeOneList();
+    };
+
+    // Content indented by two or more columns past an item's marker belongs to that item.
+    const closeListsOutside = (indent, siblingIndent) => {
+        while (listStack.length && indent < listStack.at(-1).indent + 2 && listStack.at(-1).indent !== siblingIndent) closeOneList();
+    };
+
+    // Splitting a numbered list restarts it at 1. Splitting bullets is harmless and stays as it was.
+    const closeListsUnlessNumbered = (indent, siblingIndent) => {
+        closeListsOutside(indent, siblingIndent);
+        if (!listStack.some((list) => list.tag === 'ol')) closeAllLists();
     };
 
     const openList = (tag, indent) => {
@@ -507,31 +530,36 @@ export function markdownToConfluenceStorage(markdown) {
 
     while (i < lines.length) {
         const line = lines[i];
-        const fence = line.match(/^```/);
-        if (fence) {
-            if (inCode) {
-                out.push(`<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[${codeLines.join('\n')}]]></ac:plain-text-body></ac:structured-macro>`);
+        if (inCode) {
+            const codeLine = line.slice(Math.min(codeIndent, line.search(/\S|$/)));
+            if (codeIndent ? /^ {0,3}```/.test(codeLine) : codeLine.startsWith('```')) {
+                out.push(renderCodeMacro(codeLines));
                 codeLines = [];
                 inCode = false;
             } else {
-                closeAllLists();
-                inCode = true;
+                codeLines.push(codeLine);
             }
             i += 1;
             continue;
         }
-        if (inCode) {
-            codeLines.push(line);
+        if (!line.trim()) {
+            // The next line decides whether an open list goes on.
+            afterBlank = true;
             i += 1;
             continue;
         }
-        if (!line.trim()) {
-            closeAllLists();
+        const followsBlank = afterBlank;
+        afterBlank = false;
+        const leading = line.match(/^\s*/)[0];
+        if (/^(```|\s+```[^`]*$)/.test(line)) {
+            closeListsOutside(indentWidth(leading));
+            inCode = true;
+            codeIndent = leading.length;
             i += 1;
             continue;
         }
         if (isMarkdownTable(lines, i)) {
-            closeAllLists();
+            closeListsUnlessNumbered(indentWidth(leading));
             const table = renderMarkdownTable(lines, i);
             out.push(table.html);
             i = table.next;
@@ -548,20 +576,19 @@ export function markdownToConfluenceStorage(markdown) {
         const ordered = line.match(/^(\s*)\d+\.\s+(.+)$/);
         if (unordered || ordered) {
             const match = unordered || ordered;
-            const indent = match[1].replace(/\t/g, '  ').length;
+            const indent = indentWidth(match[1]);
+            if (followsBlank) closeListsUnlessNumbered(indent, indent);
             renderListItem(unordered ? 'ul' : 'ol', indent, match[2]);
             i += 1;
             continue;
         }
-        closeAllLists();
+        closeListsUnlessNumbered(indentWidth(leading));
         out.push(`<p>${renderInlineMarkdown(line)}</p>`);
         i += 1;
     }
 
+    if (inCode) out.push(renderCodeMacro(codeLines));
     closeAllLists();
-    if (inCode) {
-        out.push(`<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[${codeLines.join('\n')}]]></ac:plain-text-body></ac:structured-macro>`);
-    }
     return out.join('\n');
 }
 

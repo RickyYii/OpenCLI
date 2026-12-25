@@ -126,6 +126,45 @@ describe('atlassian shared helpers', () => {
         expect(compact).toContain('<ul><li>Parent<ul><li>Child</li></ul></li><li>Next</li></ul>');
     });
 
+    it('keeps indented code and continuation lines inside their numbered step', () => {
+        const storage = __test__.markdownToConfluenceStorage([
+            '1. Install it:',
+            '',
+            '   ```bash',
+            '   # needs root',
+            '   if [[ $a ]]; then',
+            '     echo "]]>"',
+            '   fi',
+            '    ```', // may sit up to 3 columns deeper than the opening fence
+            '',
+            '   Then log in again.',
+            '',
+            '2. Run it',
+            '',
+            '   - fast',
+            '',
+            '3. Done',
+            '',
+            'After',
+        ].join('\n'));
+        const code = '# needs root\nif [[ $a ]]; then\n  echo "]]]]><![CDATA[>"\nfi';
+        expect(storage.replace(/\n(?=<)|(?<=>)\n/g, '')).toBe(
+            '<ol><li>Install it:'
+            + `<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[${code}]]></ac:plain-text-body></ac:structured-macro>`
+            + '<p>   Then log in again.</p></li>'
+            + '<li>Run it<ul><li>fast</li></ul></li><li>Done</li></ol><p>After</p>',
+        );
+    });
+
+    it('still splits bullets at blank lines and keeps fences nested in top-level code', () => {
+        const storage = __test__.markdownToConfluenceStorage('- a\n\n- b\n\n```md\n1. x\n   ```\n   y\n   ```\n```\n\ntext');
+        expect(storage).toBe([
+            '<ul>', '<li>a', '</li>', '</ul>', '<ul>', '<li>b', '</li>', '</ul>',
+            '<ac:structured-macro ac:name="code"><ac:plain-text-body><![CDATA[1. x\n   ```\n   y\n   ```]]></ac:plain-text-body></ac:structured-macro>',
+            '<p>text</p>',
+        ].join('\n'));
+    });
+
     it('sends JSON requests with configured auth headers', async () => {
         const fetchMock = vi.fn(async () => new Response(JSON.stringify({ ok: true }), { status: 200 }));
         vi.stubGlobal('fetch', fetchMock);
