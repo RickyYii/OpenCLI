@@ -2990,11 +2990,12 @@ async function collectPageMeta(tabId: number): Promise<PageMeta> {
   }
 }
 
+/** Null when the frame's place on the page is unknown, e.g. a cross-site iframe inside another one. */
 async function resolveFrameViewportOffset(
   tabId: number,
   targetFrame: { frameId: string; url: string; name: string },
   budgetMs?: number,
-): Promise<{ x: number; y: number }> {
+): Promise<{ x: number; y: number } | null> {
   try {
     const owner = await sendDebuggerCommand<{ backendNodeId?: number }>(
       { tabId },
@@ -3015,9 +3016,9 @@ async function resolveFrameViewportOffset(
       }
     }
   } catch {
-    // Fall back to zero offset when DOM.getFrameOwner is unsupported or unmocked.
+    // DOM.getFrameOwner only knows frames whose <iframe> is in the page's own process.
   }
-  return { x: 0, y: 0 };
+  return null;
 }
 
 const VALID_INTERACT_OPS = new Set([
@@ -3449,8 +3450,8 @@ async function handleInteract(cmd: Command, leaseKey: string): Promise<Result> {
   const frameOffset = targetFrame
     ? await resolveFrameViewportOffset(tabId, targetFrame, commandBudgetMs(cmd))
     : { x: 0, y: 0 };
-  const dispatchX = rect.x + frameOffset.x;
-  const dispatchY = rect.y + frameOffset.y;
+  const dispatchX = rect.x + (frameOffset?.x ?? 0);
+  const dispatchY = rect.y + (frameOffset?.y ?? 0);
 
   const checkPoint = async (click: boolean) => {
     if (targetFrame) {
@@ -3484,6 +3485,15 @@ async function handleInteract(cmd: Command, leaseKey: string): Promise<Result> {
         return 'js';
       }
       return null;
+    }
+    if (!frameOffset) {
+      // Mouse input needs page coordinates; never aim it at the main page instead.
+      if (clicks === 1 && await checkPoint(true)) return 'js';
+      throw new CommandFailure(
+        'frame_position_unknown',
+        'The position of this iframe on the page is unknown; no mouse input was sent.',
+        'Address the iframe by selector instead of by index, or open its URL in its own tab.',
+      );
     }
     if (cmd.windowMode === 'foreground' && !targetFrame) {
       await sendDebuggerCommand(

@@ -5048,7 +5048,7 @@ async function resolveFrameViewportOffset(tabId, targetFrame, budgetMs) {
     }
   } catch {
   }
-  return { x: 0, y: 0 };
+  return null;
 }
 const VALID_INTERACT_OPS = /* @__PURE__ */ new Set([
   "click",
@@ -5404,8 +5404,8 @@ async function handleInteract(cmd, leaseKey) {
   }
   const target = { tabId };
   const frameOffset = targetFrame ? await resolveFrameViewportOffset(tabId, targetFrame, commandBudgetMs(cmd)) : { x: 0, y: 0 };
-  const dispatchX = rect.x + frameOffset.x;
-  const dispatchY = rect.y + frameOffset.y;
+  const dispatchX = rect.x + (frameOffset?.x ?? 0);
+  const dispatchY = rect.y + (frameOffset?.y ?? 0);
   const checkPoint = async (click) => {
     if (targetFrame) {
       const value = await evaluateInFrame(
@@ -5437,6 +5437,14 @@ async function handleInteract(cmd, leaseKey) {
         return "js";
       }
       return null;
+    }
+    if (!frameOffset) {
+      if (clicks2 === 1 && await checkPoint(true)) return "js";
+      throw new CommandFailure(
+        "frame_position_unknown",
+        "The position of this iframe on the page is unknown; no mouse input was sent.",
+        "Address the iframe by selector instead of by index, or open its URL in its own tab."
+      );
     }
     if (cmd.windowMode === "foreground" && !targetFrame) {
       await sendDebuggerCommand(

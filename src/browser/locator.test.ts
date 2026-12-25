@@ -93,6 +93,7 @@ class JsdomPage extends BasePage {
   uploadedFiles: Array<{ files: string[]; selector?: string }> = [];
   frameDoms: Array<{ frameId: string; url: string; name: string; dom: JSDOM }> = [];
   cdp?: (method: string, params?: Record<string, unknown>) => Promise<unknown>;
+  nativeClick?: (x: number, y: number) => Promise<void>;
 
   constructor(html: string, url = 'https://app.example/form') {
     super();
@@ -435,6 +436,34 @@ describe('Locator & FrameLocator against real JSDOM DOM + Shadow DOM', () => {
     const snap = await page.locator('#dialog-box').ariaSnapshot();
     expect(snap).toContain('button "Confirm Delete"');
     expect(snap).not.toContain('Home');
+  });
+
+  it('aims at a cross-origin iframe itself, never at the same coordinates of the main page', async () => {
+    const page = new JsdomPage('<button id="danger">Delete account</button><iframe id="pay" data-x="400" data-y="300"></iframe>');
+    const frameEl = page.dom.window.document.getElementById('pay') as HTMLIFrameElement;
+    frameEl.contentDocument!.body.innerHTML = '<button id="go">Pay now</button>';
+    installLayoutRects(frameEl.contentWindow as unknown as JSDOM['window']);
+    let clicks = 0;
+    frameEl.contentDocument!.getElementById('go')!.addEventListener('click', () => { clicks++; });
+    page.frameDoms.push({ frameId: 'oopif-1', url: 'https://pay.example/form', name: '', dom: { window: frameEl.contentWindow } as unknown as JSDOM });
+    Object.defineProperty(frameEl, 'contentDocument', { value: null });
+    // The Browser Bridge does not allow this method.
+    page.cdp = vi.fn(async (method: string) => { throw new Error(`CDP method not permitted: ${method}`); });
+    page.nativeClick = vi.fn(async () => {});
+
+    // The button sits at 20,40 (120x36) inside the iframe, which sits at 400,300.
+    const bySelector = page.frameLocator('#pay').locator('#go');
+    expect(await bySelector.boundingBox()).toEqual({ x: 420, y: 340, width: 120, height: 36 });
+    await bySelector.click({ force: true });
+    expect(page.nativeClick).toHaveBeenLastCalledWith(480, 358);
+
+    // By index the position is unknown here: click inside the frame, and do not invent a box.
+    vi.mocked(page.nativeClick).mockClear();
+    const byIndex = page.frameLocator(0).locator('#go');
+    await byIndex.click({ force: true });
+    expect(page.nativeClick).not.toHaveBeenCalled();
+    expect(clicks).toBe(1);
+    await expect(byIndex.boundingBox()).rejects.toMatchObject({ code: 'unsupported_operation' });
   });
 
   it('validates invalid arguments on getByRef, nth, and locator', () => {

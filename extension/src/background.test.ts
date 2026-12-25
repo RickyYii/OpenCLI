@@ -4422,6 +4422,7 @@ describe('background tab isolation', () => {
 
     let checkedState = false;
     let triggerDialogOnNextPress = false;
+    let frameInsideOtherProcess = false;
     const baseTargets = await chrome.debugger.getTargets();
     (chrome.debugger.getTargets as ReturnType<typeof vi.fn>).mockResolvedValue([
       ...baseTargets,
@@ -4444,7 +4445,10 @@ describe('background tab isolation', () => {
           },
         };
       }
-      if (method === 'DOM.getFrameOwner') return { backendNodeId: 77 };
+      if (method === 'DOM.getFrameOwner') {
+        if (frameInsideOtherProcess) throw new Error('Frame with the given id does not belong to the target.');
+        return { backendNodeId: 77 };
+      }
       if (method === 'DOM.getBoxModel') return { model: { content: [100, 200, 400, 200, 400, 500, 100, 500] } };
       if (method === 'Runtime.evaluate') {
         if (expr.includes('nativeRole')) {
@@ -4573,6 +4577,22 @@ describe('background tab isolation', () => {
       'Input.dispatchMouseEvent',
       expect.objectContaining({ type: 'mousePressed', x: 115, y: 225 }),
     );
+
+    // 4b. When the iframe's position is unknown, never send the mouse to the main page instead
+    frameInsideOtherProcess = true;
+    vi.mocked(chrome.debugger.sendCommand).mockClear();
+    const frameOp = (op: 'click' | 'hover') => mod.__test__.handleCommand({
+      id: `i-nested-frame-${op}`,
+      action: 'interact',
+      op,
+      frameIndex: 0,
+      locator: { role: 'button', name: 'Pay' },
+      session: 'default',
+      surface: 'browser',
+    });
+    expect(await frameOp('click')).toMatchObject({ ok: true, data: expect.objectContaining({ clicked: true, click_method: 'js' }) });
+    expect(await frameOp('hover')).toMatchObject({ ok: false, errorCode: 'frame_position_unknown' });
+    expect(chrome.debugger.sendCommand).not.toHaveBeenCalledWith(expect.anything(), 'Input.dispatchMouseEvent', expect.anything());
 
     // 5. Mid-interact JS dialog preserves exact javascript_dialog_open error code + dialog/console actions work
     triggerDialogOnNextPress = true;

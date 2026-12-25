@@ -513,6 +513,7 @@ const LOCATOR_STEP_RUNNER_JS = `
           },
         };
       }
+      window.__opencli_cross_frame = [...frameElements, frameEl];
       let contentDoc = null;
       try { contentDoc = frameEl.contentDocument; } catch (_) { contentDoc = null; }
       if (!contentDoc) {
@@ -545,6 +546,22 @@ const LOCATOR_STEP_RUNNER_JS = `
     }
     return { docScope, frameElements };
   }
+`;
+
+/** Content-box origin, in top-page coordinates, of the cross-origin iframe a CSS frameLocator resolved. */
+const CROSS_FRAME_OFFSET_JS = `
+  (() => {
+    ${REF_FRAME_OFFSET_JS}
+    const frames = window.__opencli_cross_frame || [];
+    const frame = frames[frames.length - 1];
+    if (!frame || !frame.isConnected) return null;
+    const offset = frameOffsetOf(frames);
+    const style = getComputedStyle(frame);
+    return {
+      x: offset.x + (parseFloat(style.paddingLeft) || 0),
+      y: offset.y + (parseFloat(style.paddingTop) || 0),
+    };
+  })()
 `;
 
 export function buildLocatorWaitAndResolveJs(
@@ -1417,16 +1434,19 @@ export class Locator {
     };
   }
 
-  private async _crossOriginFrameOffset(frameIndex: number | undefined): Promise<{ x: number; y: number }> {
-    if (frameIndex === undefined || typeof this.page.cdp !== 'function' || typeof this.page.frames !== 'function') {
-      return { x: 0, y: 0 };
+  /** Returns null when the iframe's position is unknown: page coordinates must not be guessed then. */
+  private async _crossOriginFrameOffset(frameIndex: number | undefined): Promise<{ x: number; y: number } | null> {
+    if (frameIndex === undefined) return { x: 0, y: 0 };
+    if (this._directFrameIndex() === undefined) {
+      return await this.page.evaluate<{ x: number; y: number } | null>(CROSS_FRAME_OFFSET_JS);
     }
+    if (typeof this.page.cdp !== 'function' || typeof this.page.frames !== 'function') return null;
     try {
       const frames = await this.page.frames();
       const frame = frames[frameIndex];
-      if (!frame?.frameId) return { x: 0, y: 0 };
+      if (!frame?.frameId) return null;
       const owner = await this.page.cdp('DOM.getFrameOwner', { frameId: frame.frameId }) as { backendNodeId?: number } | null;
-      if (typeof owner?.backendNodeId !== 'number') return { x: 0, y: 0 };
+      if (typeof owner?.backendNodeId !== 'number') return null;
       const box = await this.page.cdp('DOM.getBoxModel', { backendNodeId: owner.backendNodeId }) as { model?: { content?: number[] } } | null;
       const content = box?.model?.content;
       if (Array.isArray(content) && content.length >= 2 && Number.isFinite(content[0]) && Number.isFinite(content[1])) {
@@ -1435,7 +1455,7 @@ export class Locator {
     } catch (err) {
       recoverProbe(err);
     }
-    return { x: 0, y: 0 };
+    return null;
   }
 
   private async _clickResolved(frameIndex?: number, force = false): Promise<{
@@ -1455,7 +1475,8 @@ export class Locator {
 
     const frameOffset = await this._crossOriginFrameOffset(frameIndex);
     if (
-      rect?.visible === true
+      frameOffset
+      && rect?.visible === true
       && (force || rect.hit === 'target' || rect.hit === 'ancestor')
       && typeof this.page.nativeClick === 'function'
     ) {
@@ -1588,7 +1609,7 @@ export class Locator {
       resolved.frameIndex,
     );
     const frameOffset = await this._crossOriginFrameOffset(resolved.frameIndex);
-    if (rect?.visible === true && this.page.mouse) {
+    if (frameOffset && rect?.visible === true && this.page.mouse) {
       try {
         await this.page.mouse.dblclick(rect.x + frameOffset.x, rect.y + frameOffset.y);
         return;
@@ -1642,7 +1663,7 @@ export class Locator {
       resolved.frameIndex,
     );
     const frameOffset = await this._crossOriginFrameOffset(resolved.frameIndex);
-    if (rect?.visible === true && this.page.mouse) {
+    if (frameOffset && rect?.visible === true && this.page.mouse) {
       try {
         await this.page.mouse.move(rect.x + frameOffset.x, rect.y + frameOffset.y);
         return;
@@ -2476,6 +2497,13 @@ export class Locator {
       return null;
     }
     const frameOffset = await this._crossOriginFrameOffset(resolved.frameIndex);
+    if (!frameOffset) {
+      throw new CliError(
+        'unsupported_operation',
+        'The position of this cross-origin iframe on the page is unknown.',
+        'Address the iframe by selector instead of by index: page.frameLocator("iframe#id").',
+      );
+    }
     return {
       x: resolved.rect.left + frameOffset.x,
       y: resolved.rect.top + frameOffset.y,
