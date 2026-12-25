@@ -2,6 +2,7 @@
  * Utility functions for browser operations
  */
 
+import { parse, type ModuleDeclaration, type Statement } from 'acorn';
 import type { IPage } from '../types.js';
 export { pageLifetimeCode } from './errors.js';
 export { cookieHeaderForUrl } from './cookies.js';
@@ -274,10 +275,29 @@ function isUninvokedFunctionExpression(expr: string): boolean {
 }
 
 /**
+ * Top-level statements of an eval body, or null when acorn rejects source that
+ * V8 accepts (syntax newer than acorn). Only then do callers use the scanners
+ * below, which do not know regex literals or nested template literals.
+ */
+function parseTopLevelStatements(code: string): Array<Statement | ModuleDeclaration> | null {
+  try {
+    return parse(code, {
+      ecmaVersion: 'latest',
+      allowReturnOutsideFunction: true,
+      allowAwaitOutsideFunction: true,
+    }).body;
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Check if `code` is a single `{ ... }` lexical block spanning the entire string.
  */
 function isSingleOuterBlock(code: string): boolean {
   if (!code.startsWith('{') || !code.endsWith('}')) return false;
+  const statements = parseTopLevelStatements(code);
+  if (statements) return statements.length === 1;
   let depth = 0;
   let quote: '"' | "'" | '`' | null = null;
   for (let i = 0; i < code.length; i++) {
@@ -369,6 +389,22 @@ function stripTrailingSemicolons(code: string): string {
 }
 
 function injectCompletionReturn(body: string, parseCheck: (candidate: string) => boolean): string {
+  const statements = parseTopLevelStatements(body);
+  if (statements) {
+    // Empty statements and function declarations have no completion value.
+    let last: Statement | ModuleDeclaration | undefined = statements
+      .filter((node) => node.type !== 'EmptyStatement' && node.type !== 'FunctionDeclaration')
+      .at(-1);
+    const isBranch = last?.type === 'IfStatement';
+    while (last?.type === 'IfStatement') last = last.alternate ?? last.consequent;
+    // At the top level a trailing block may still be an object literal
+    // (`const t = 1; { t }`), so parseCheck decides there.
+    if (!last || (isBranch && last.type !== 'ExpressionStatement')) return body;
+    const value = stripTrailingSemicolons(body.slice(last.start, last.end));
+    const candidate = `${body.slice(0, last.start)}\nreturn (\n${value}\n);${body.slice(last.end)}`;
+    return parseCheck(candidate) ? candidate : body;
+  }
+
   const trimmed = stripTrailingSemicolons(body);
   if (!trimmed) return body;
 
@@ -400,17 +436,18 @@ export function wrapForEval(js: string): string {
   const code = js.trim();
   if (!code) return 'undefined';
 
-  // 1. Single synchronous expression
-  if (canParseSyncBody(`return (\n${code}\n)`)) {
-    if (isUninvokedFunctionExpression(code)) {
-      return code.includes('//') ? `(\n${code}\n)()` : `(${code})()`;
+  // 1. Single synchronous expression (`document.title;` is still one expression)
+  const expr = stripTrailingSemicolons(code);
+  if (canParseSyncBody(`return (\n${expr}\n)`)) {
+    if (isUninvokedFunctionExpression(expr)) {
+      return expr.includes('//') ? `(\n${expr}\n)()` : `(${expr})()`;
     }
-    return code;
+    return expr;
   }
 
   // 2. Single expression using top-level `await`
-  if (canParseAsyncBody(`return (\n${code}\n)`)) {
-    return `(async () => (\n${code}\n))()`;
+  if (canParseAsyncBody(`return (\n${expr}\n)`)) {
+    return `(async () => (\n${expr}\n))()`;
   }
 
   // 3. Pre-scoped lexical block `{ ... }` (e.g. BasePage.evaluateWithArgs)

@@ -1,3 +1,4 @@
+import vm from 'node:vm';
 import { describe, expect, it } from 'vitest';
 import { JSDOM } from 'jsdom';
 import { buildEvaluateExpression, serializeFunctionForEval, wrapForEval } from './utils.js';
@@ -84,6 +85,34 @@ describe('browser eval utils', () => {
     } finally {
       dom.window.close();
     }
+  });
+
+  it.each([
+    'title;',
+    'const u = href.replace(/https?:\\/\\//, ""); u',
+    'const t = title.replace(/"/g, ""); t',
+    'const n = "a{b".replace(/{/g, ""); n;',
+    '{ const t = title.replace(/"/g, ""); t }',
+    'const total = 100, used = 30;\ntotal\n  - used',
+    'const t = 1; t + 1; // done',
+    'const s = `${[1, 2].map((x) => `{${x}`).join()}`; s',
+    'const ok = true; if (ok)\n  title',
+    'twice(4);\nfunction twice(x) { return x * 2 }',
+  ])('returns the same completion value as plain eval: %s', (code) => {
+    const sandbox = () => ({ title: 'say "hi"', href: 'https://example.com/a' });
+    const plain = vm.runInNewContext(code, sandbox());
+    expect(plain).toBeDefined();
+    expect(vm.runInNewContext(wrapForEval(code), sandbox())).toBe(plain);
+  });
+
+  it('runs a loop without braces to the end instead of returning from its first iteration', () => {
+    const sandbox = { clicked: [] as string[] };
+    vm.runInNewContext(wrapForEval('for (const x of ["a", "b", "c"])\n  clicked.push(x)'), sandbox);
+    expect(sandbox.clicked).toEqual(['a', 'b', 'c']);
+  });
+
+  it('still evaluates source that V8 accepts and acorn rejects', () => {
+    expect(vm.runInNewContext(wrapForEval('const await = 41; await + 1'))).toBe(42);
   });
 
   it('rejects string eval with stray args', () => {
