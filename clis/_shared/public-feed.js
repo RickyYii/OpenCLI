@@ -25,6 +25,21 @@ export function atomEntries(xml, label) {
     return entries;
 }
 
+const XML_ENTITIES = { amp: '&', lt: '<', gt: '>', quot: '"', apos: "'" };
+
+// Text of an XML element. CDATA is literal; everything else is decoded in one
+// pass, so an escaped entity such as `&amp;lt;` becomes `&lt;`, not `<`.
+export function xmlText(raw) {
+    const text = String(raw ?? '').trim();
+    const cdata = text.match(/^<!\[CDATA\[([\s\S]*)\]\]>$/);
+    if (cdata) return cdata[1].trim();
+    return text.replace(/&(?:#x([\da-fA-F]+)|#(\d+)|(amp|lt|gt|quot|apos));/g, (match, hex, dec, name) => {
+        if (name) return XML_ENTITIES[name];
+        const code = hex ? parseInt(hex, 16) : parseInt(dec, 10);
+        return code <= 0x10ffff ? String.fromCodePoint(code) : match;
+    });
+}
+
 export function searchLimit(value) {
     const limit = Number(value ?? 20);
     if (!Number.isInteger(limit) || limit < 1 || limit > 50) throw new ArgumentError('--limit must be an integer from 1 to 50');

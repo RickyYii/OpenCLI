@@ -1,4 +1,4 @@
-import { atomEntries, readPublicFeed } from '../_shared/public-feed.js';
+import { atomEntries, readPublicFeed, xmlText } from '../_shared/public-feed.js';
 import { CommandExecutionError } from '@jackwener/opencli/errors';
 
 /**
@@ -36,17 +36,15 @@ export async function fetchFeed(category) {
 export function parseFeed(xml) {
     const posts = [];
     for (const block of atomEntries(xml, 'Product Hunt')) {
-        const name = block.match(/<title>([\s\S]*?)<\/title>/)?.[1]?.trim() ?? '';
-        const author = block.match(/<name>([\s\S]*?)<\/name>/)?.[1]?.trim() ?? '';
+        const name = xmlText(block.match(/<title>([\s\S]*?)<\/title>/)?.[1]);
+        const author = xmlText(block.match(/<name>([\s\S]*?)<\/name>/)?.[1]);
         const pubRaw = block.match(/<published>(.*?)<\/published>/)?.[1]?.trim() ?? '';
         const date = pubRaw.slice(0, 10);
-        const link = block.match(/<link[^>]*href="([^"]+)"/)?.[1]?.trim() ?? '';
+        const link = xmlText(block.match(/<link[^>]*href="([^"]+)"/)?.[1]);
         // Extract tagline from HTML content (first <p> text)
         const contentRaw = block.match(/<content[^>]*>([\s\S]*?)<\/content>/)?.[1] ?? '';
-        const contentDecoded = contentRaw
-            .replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&').replace(/&quot;/g, '"');
-        const tagline = contentDecoded
-            .replace(/<[^>]+>/g, ' ')
+        // The content is HTML inside XML: decode the XML layer, drop the tags, then decode the common HTML entities.
+        const tagline = xmlText(xmlText(contentRaw).replace(/<[^>]+>/g, ' '))
             .replace(/\s+/g, ' ')
             .replace(/\s*Discussion\s*\|?\s*/gi, '')
             .replace(/\s*\|?\s*Link\s*$/gi, '')

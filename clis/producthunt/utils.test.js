@@ -65,6 +65,14 @@ describe('parseFeed', () => {
         expect(posts[0].tagline).not.toContain('<p>');
         expect(posts[0].tagline).not.toContain('Discussion');
     });
+    it('decodes entities in the name, author and HTML tagline', () => {
+        const [post] = parseFeed(`<feed><entry>
+          <title>Q&amp;A Bot</title><author><name>Conan O&#39;Brien</name></author>
+          <link rel="alternate" href="https://www.producthunt.com/products/q-a"/>
+          <content type="html">&lt;p&gt;It&#39;s Q&amp;amp;A for &amp;lt;b&amp;gt; tags&lt;/p&gt;</content>
+        </entry></feed>`);
+        expect(post).toMatchObject({ name: 'Q&A Bot', author: "Conan O'Brien", tagline: "It's Q&A for <b> tags" });
+    });
     it('returns empty array for empty feed', () => {
         expect(parseFeed('<feed></feed>')).toHaveLength(0);
     });

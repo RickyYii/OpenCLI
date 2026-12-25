@@ -1,4 +1,6 @@
+import { getRegistry } from '@jackwener/opencli/registry';
 import { describe, it, expect, vi, afterEach } from 'vitest';
+import './news.js';
 const SAMPLE_RSS = `<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0"><channel><title>36氪</title>
 <item>
@@ -19,6 +21,7 @@ const SAMPLE_RSS = `<?xml version="1.0" encoding="UTF-8"?>
 </channel></rss>`;
 afterEach(() => {
     vi.restoreAllMocks();
+    vi.unstubAllGlobals();
 });
 describe('36kr/news RSS parsing', () => {
     it('respects limit — returns at most N items', async () => {
@@ -54,5 +57,9 @@ describe('36kr/news RSS parsing', () => {
         }
         expect(items).toHaveLength(1);
         expect(items[0].title).toBe('有标题的文章');
+    });
+    it('decodes XML entities in the title', async () => {
+        vi.stubGlobal('fetch', vi.fn(async () => new Response('<rss><channel><item><title>B&amp;O 发布 &quot;新&quot; 耳机</title></item></channel></rss>')));
+        expect(await getRegistry().get('36kr/news').func({ limit: 1 })).toMatchObject([{ title: 'B&O 发布 "新" 耳机' }]);
     });
 });

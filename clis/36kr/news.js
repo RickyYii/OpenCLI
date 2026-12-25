@@ -2,6 +2,7 @@
  * 36kr latest news — public RSS feed, no browser needed.
  */
 import { cli, Strategy } from '@jackwener/opencli/registry';
+import { xmlText } from '../_shared/public-feed.js';
 cli({
     site: '36kr',
     name: 'news',
@@ -26,10 +27,9 @@ cli({
         let match;
         while ((match = itemRegex.exec(xml)) && items.length < count) {
             const block = match[1];
-            const title = block.match(/<title>([\s\S]*?)<\/title>/)?.[1]?.trim() ?? '';
+            const title = xmlText(block.match(/<title>([\s\S]*?)<\/title>/)?.[1]);
             const url = block.match(/<link><!\[CDATA\[(.*?)\]\]>/)?.[1] ??
-                block.match(/<link>(.*?)<\/link>/)?.[1] ??
-                '';
+                xmlText(block.match(/<link>(.*?)<\/link>/)?.[1]);
             const pubDate = block.match(/<pubDate>(.*?)<\/pubDate>/)?.[1]?.trim() ?? '';
             const date = pubDate.slice(0, 10);
             // Extract plain-text summary from HTML description (first ~120 chars)

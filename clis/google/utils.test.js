@@ -67,6 +67,24 @@ describe('parseRssItems', () => {
             { title: 'Breaking: Major event', link: 'https://example.com/article', pubDate: 'Fri, 21 Mar 2026' },
         ]);
     });
+    it('decodes XML entities once in plain text and keeps CDATA literal', () => {
+        const xml = `
+      <item>
+        <title>AT&amp;T: what&apos;s next for &quot;5G&#34; &#x2014; and &amp;lt;b&amp;gt;</title>
+        <source url="https://barrons.com">Barron&#39;s</source>
+        <link>https://news.google.com/rss/articles/abc?oc=5&amp;hl=en</link>
+      </item>
+      <item><title><![CDATA[How to write &amp; in HTML]]></title></item>
+    `;
+        expect(parseRssItems(xml, ['title', 'source', 'link'])).toEqual([
+            {
+                title: 'AT&T: what\'s next for "5G" — and &lt;b&gt;',
+                source: "Barron's",
+                link: 'https://news.google.com/rss/articles/abc?oc=5&hl=en',
+            },
+            { title: 'How to write &amp; in HTML', source: '', link: '' },
+        ]);
+    });
     it('returns empty array for no items', () => {
         const xml = `<channel><title>Empty</title></channel>`;
         const items = parseRssItems(xml, ['title']);
