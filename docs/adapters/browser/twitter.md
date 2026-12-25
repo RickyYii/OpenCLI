@@ -40,7 +40,7 @@
 | `opencli twitter block` | |
 | `opencli twitter unblock` | |
 | `opencli twitter hide-reply` | Hide a reply to your post and check for a new confirmation. |
-| `opencli twitter download` | Download media from a profile via GraphQL UserMedia pagination, or from one tweet URL |
+| `opencli twitter download` | Download media from a profile via GraphQL UserMedia pagination, or from one tweet URL. Files are named by tweet ID and position in the tweet (`<username>_<tweet-id>_1.jpg`, or `tweet_<tweet-id>_1.jpg` for a single tweet) |
 | `opencli twitter accept` | |
 | `opencli twitter reply-dm` | |
 | `opencli twitter unlike` | Remove your like. |

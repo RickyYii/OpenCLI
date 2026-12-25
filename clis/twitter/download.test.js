@@ -319,8 +319,8 @@ describe('twitter download helpers', () => {
         expect(page.goto).toHaveBeenCalledWith('https://x.com/jack');
         expect(page.evaluate).toHaveBeenCalledTimes(5);
         expect(mockDownloadMedia).toHaveBeenCalledWith([
-            { tweet_id: 'A', url: 'https://pbs.twimg.com/media/A.jpg', type: 'image' },
-            { tweet_id: 'B', url: 'https://pbs.twimg.com/media/B.jpg', type: 'image' },
+            { tweet_id: 'A', url: 'https://pbs.twimg.com/media/A.jpg', type: 'image', filename: 'jack_A_1.jpg' },
+            { tweet_id: 'B', url: 'https://pbs.twimg.com/media/B.jpg', type: 'image', filename: 'jack_B_1.jpg' },
         ], expect.objectContaining({
             output: './out',
             subdir: 'jack',
@@ -516,6 +516,28 @@ describe('twitter download helpers', () => {
         });
     });
 
+    it('keeps the filename of a tweet when newer tweets push it down the profile', async () => {
+        const cmd = getRegistry().get('twitter/download');
+        const filenames = async (entries) => {
+            mockDownloadMedia.mockReset();
+            mockDownloadMedia.mockResolvedValueOnce([]);
+            const page = createPageMock([null, null, userLookupPayload('42'), userMediaPayload(entries)]);
+            await cmd.func(page, { username: 'jack', limit: 3, output: './out' });
+            return mockDownloadMedia.mock.calls[0][0].map((item) => [item.url.split('/').pop(), item.filename]);
+        };
+        const older = tweetEntry('100');
+        older.content.itemContent.tweet_results.result.legacy.extended_entities.media.push(
+            { type: 'photo', media_url_https: 'https://pbs.twimg.com/media/100b.jpg' },
+        );
+
+        const first = await filenames([older]);
+        const second = await filenames([tweetEntry('101'), older]);
+
+        expect(new Set(first.map(([, name]) => name)).size).toBe(2);
+        expect(second.slice(1)).toEqual(first);
+        expect(first.map(([, name]) => name)).not.toContain(second[0][1]);
+    });
+
     it('downloads single-tweet video via TweetDetail GraphQL and normalizes /video/1 URLs', async () => {
         const cmd = getRegistry().get('twitter/download');
         mockDownloadMedia.mockResolvedValueOnce([{ index: 1, type: 'video', status: 'success', size: '4 MB' }]);
@@ -566,7 +588,7 @@ describe('twitter download helpers', () => {
         expect(page.goto).toHaveBeenCalledWith('https://x.com/alice/status/2041362107428593944');
         expect(page.wait).not.toHaveBeenCalled();
         expect(mockDownloadMedia).toHaveBeenCalledWith(
-            [{ type: 'video', url: 'https://video.twimg.com/ext_tw_video/hd.mp4', tweet_id: '2041362107428593944' }],
+            [{ type: 'video', url: 'https://video.twimg.com/ext_tw_video/hd.mp4', tweet_id: '2041362107428593944', filename: 'tweet_2041362107428593944_1.mp4' }],
             expect.objectContaining({ subdir: 'tweets', filenamePrefix: 'tweet' }),
         );
         expect(rows).toEqual([{
@@ -633,8 +655,8 @@ describe('twitter download helpers', () => {
         expect(page.wait).toHaveBeenCalledWith(3);
         expect(mockDownloadMedia).toHaveBeenCalledWith(
             [
-                { type: 'image', url: 'https://pbs.twimg.com/media/focalImg?format=jpg&name=large', tweet_id: '555' },
-                { type: 'video-tweet', url: 'https://x.com/alice/status/555', tweet_id: '555' },
+                { type: 'image', url: 'https://pbs.twimg.com/media/focalImg?format=jpg&name=large', tweet_id: '555', filename: 'tweet_555_1.jpg' },
+                { type: 'video-tweet', url: 'https://x.com/alice/status/555', tweet_id: '555', filename: 'tweet_555_2.mp4' },
             ],
             expect.objectContaining({ subdir: 'tweets' }),
         );

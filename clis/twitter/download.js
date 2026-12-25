@@ -218,7 +218,16 @@ function nextUserMediaFetchCount(limit, downloadedCount) {
 }
 
 async function downloadTwitterMedia(items, options) {
-    const rows = await downloadMedia(items, options);
+    // Both output folders are shared by many tweets, so a position in this run
+    // is not a stable name: the next run would overwrite other tweets' files.
+    const countByTweet = new Map();
+    const named = items.map((item) => {
+        const n = (countByTweet.get(item.tweet_id) || 0) + 1;
+        countByTweet.set(item.tweet_id, n);
+        const ext = item.type === 'image' ? 'jpg' : 'mp4';
+        return { ...item, filename: `${options.filenamePrefix}_${item.tweet_id}_${n}.${ext}` };
+    });
+    const rows = await downloadMedia(named, options);
     return rows.map((row, index) => {
         const item = items[index] || {};
         return {
