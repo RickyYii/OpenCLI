@@ -9,6 +9,7 @@ import * as path from 'node:path';
 import { cli, Strategy } from '@jackwener/opencli/registry';
 import { CliError } from '@jackwener/opencli/errors';
 import { log } from '@jackwener/opencli/logger';
+import { withPageValue } from '../_shared/page-value.js';
 import { YOLLOMI_DOMAIN, ensureOnYollomi, fmtBytes } from './utils.js';
 const MIME_MAP = {
     '.jpg': 'image/jpeg', '.jpeg': 'image/jpeg',
@@ -45,10 +46,10 @@ cli({
         const fileName = path.basename(filePath);
         log.status(`Uploading ${fileName} (${fmtBytes(data.length)})...`);
         await ensureOnYollomi(page);
-        const result = await page.evaluate(`
+        const result = await withPageValue(page, b64, (b64Expr) => page.evaluate(`
       (async () => {
         try {
-          const raw = atob(${JSON.stringify(b64)});
+          const raw = atob(${b64Expr});
           const arr = new Uint8Array(raw.length);
           for (let i = 0; i < raw.length; i++) arr[i] = raw.charCodeAt(i);
           const file = new File([arr], ${JSON.stringify(fileName)}, { type: ${JSON.stringify(mime)} });
@@ -61,7 +62,7 @@ cli({
           return { ok: false, status: 0, data: { error: err.message } };
         }
       })()
-    `);
+    `));
         if (!result?.ok) {
             throw new CliError('UPLOAD_ERROR', result?.data?.error || 'Upload failed', 'Make sure you are logged in to yollomi.com');
         }

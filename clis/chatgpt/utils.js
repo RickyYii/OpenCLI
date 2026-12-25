@@ -4,6 +4,7 @@
  */
 
 import { cookieHeaderForUrl, evaluateOnce, pageLifetimeCode, tryNativeInput } from '@jackwener/opencli/browser/utils';
+import { withPageValue } from '../_shared/page-value.js';
 import { matchesPromptExpression } from '../_shared/composer.js';
 import { htmlToMarkdown } from '@jackwener/opencli/utils';
 import { ArgumentError, AuthRequiredError, CliError, CommandExecutionError, TimeoutError } from '@jackwener/opencli/errors';
@@ -3498,9 +3499,9 @@ export async function uploadChatGPTProjectFiles(page, projectId, filePaths) {
             mime: mimeFromFilePath(absPath),
             base64: fs.default.readFileSync(absPath).toString('base64'),
         }));
-        const fallbackResult = requireObjectEvaluateResult(unwrapEvaluateResult(await page.evaluate(`
+        const fallbackResult = requireObjectEvaluateResult(unwrapEvaluateResult(await withPageValue(page, files, (filesExpr) => page.evaluate(`
             (() => {
-                const files = ${JSON.stringify(files)};
+                const files = ${filesExpr};
 
                 // Look for file input inside a dialog or the project area
                 const selectors = ${JSON.stringify(PROJECT_ADD_FILES_DIALOG_SELECTORS)};
@@ -3552,7 +3553,7 @@ export async function uploadChatGPTProjectFiles(page, projectId, filePaths) {
                 }
                 return { ok: true };
             })()
-        `)), 'chatgpt project file upload fallback');
+        `))), 'chatgpt project file upload fallback');
         if (fallbackResult && !fallbackResult.ok) return fallbackResult;
     }
 

@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import { evaluateOnce } from '@jackwener/opencli/browser/utils';
+import { withPageValue } from '../_shared/page-value.js';
 import { unwrapBrowserResult } from '../_shared/search-adapter.js';
 import { ArgumentError, CommandExecutionError, TimeoutError } from '@jackwener/opencli/errors';
 
@@ -154,12 +155,12 @@ export async function attachComposerImages(page, absImagePaths, fileInputSelecto
             mimeType: getImageMimeType(file),
             base64: fs.readFileSync(file).toString('base64'),
         }));
-        const upload = unwrapBrowserResult(await evaluateOnce(page, `(() => {
+        const upload = unwrapBrowserResult(await withPageValue(page, files, (filesExpr) => evaluateOnce(page, `(() => {
         const inputs = document.querySelectorAll(${JSON.stringify(fileInputSelector)});
         if (inputs.length !== 1) return { ok: false, error: 'Could not identify the file input.' };
         const input = inputs[0];
         const dt = new DataTransfer();
-        for (const file of ${JSON.stringify(files)}) {
+        for (const file of ${filesExpr}) {
           const binary = atob(file.base64);
           const bytes = new Uint8Array(binary.length);
           for (let i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
@@ -172,7 +173,7 @@ export async function attachComposerImages(page, absImagePaths, fileInputSelecto
         input.dispatchEvent(new Event('input', { bubbles: true }));
         input.dispatchEvent(new Event('change', { bubbles: true }));
         return { ok: true };
-      })()`));
+      })()`)));
         if (upload?.ok !== true) throw new CommandExecutionError(upload?.error || 'Could not attach the requested images.', 'Check the active X composer.');
     }
     const state = await waitForComposerMediaReady(page, absImagePaths.length, fileInputSelector);

@@ -2,6 +2,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
+import vm from 'node:vm';
 import { getRegistry } from '@jackwener/opencli/registry';
 import './attachment-upload.js';
 
@@ -127,5 +128,33 @@ describe('slock attachment-upload', () => {
     const f = tmpfile(Buffer.from('x')); files.push(f);
     const page = makePage({ kind: 'http', status: 413, where: '/attachments/upload (file too large; maxBytes=52428800)' });
     await expect(command.func(page, { file: f, channel: UUID_CHAN })).rejects.toThrow(/HTTP 413.*maxBytes=52428800/);
+  });
+
+  it('delivers a file larger than one daemon command intact', async () => {
+    const bytes = Buffer.alloc(2 * 1024 * 1024).map((_, i) => (i * 31 + (i >> 8)) & 255);
+    const f = tmpfile(bytes); files.push(f);
+    let received;
+    const window = {
+      location: { href: 'https://app.slock.ai/' }, localStorage: { getItem: () => 'token' },
+      atob, Blob, File, FormData,
+      fetch: async (_url, { body }) => {
+        received = Buffer.from(await body.get('files').arrayBuffer());
+        return Response.json({ attachments: [{ id: 'att_1' }] });
+      },
+    };
+    window.window = vm.createContext(window);
+    const page = {
+      goto: vi.fn(),
+      evaluate: vi.fn(async (code) => {
+        if (Buffer.byteLength(JSON.stringify({ code })) > 1024 * 1024) throw new Error('Body too large');
+        return vm.runInContext(code, window);
+      }),
+    };
+
+    const rows = await command.func(page, { file: f, channel: UUID_CHAN, server: UUID_CHAN });
+
+    expect(rows[0].attachmentId).toBe('att_1');
+    expect(received.equals(bytes)).toBe(true);
+    expect(Object.keys(window).filter((k) => k.startsWith('__opencli'))).toEqual([]);
   });
 });

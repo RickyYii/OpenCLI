@@ -29,7 +29,7 @@ opencli claude ask "quick summary" --model haiku
 # Enable Adaptive thinking
 opencli claude ask "prove that sqrt(2) is irrational" --think
 
-# Attach a file (image / PDF / text, up to ~1 MB raw)
+# Attach a file (image / PDF / text, up to 30 MB)
 opencli claude ask "describe this image" --file ./photo.png
 
 # Combine modes
@@ -65,5 +65,5 @@ opencli claude ask "hello" -f json
 - `--model opus` requires a paid Claude plan; on a free-tier account the adapter surfaces a usage error rather than silently falling back
 - The default Sonnet 4.6 model uses Adaptive thinking by default; `--think` is the explicit switch but Claude may still invoke thinking for complex prompts even when not requested
 - Adaptive-thinking and file-thumbnail widgets render duplicated label paragraphs (`Thought process` / `View uploaded image`) at the top of the response; these are stripped automatically so the row value is the actual answer
-- File upload is constrained by the daemon HTTP body limit (1 MB; `src/daemon.ts:152`); files up to ~700 KB raw work reliably, larger files (e.g. high-res images) may fail with `ECONNRESET`
+- File upload is limited to 30 MB per file
 - Long responses (code, essays) may need a higher `--timeout`

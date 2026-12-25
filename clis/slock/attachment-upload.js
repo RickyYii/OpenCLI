@@ -7,8 +7,8 @@
 //
 // Binary bridge:
 //   - page.evaluate() can't read local files. So we read on the Node side, encode
-//     base64, JSON.stringify it into the in-page snippet (`JSON.stringify` is the
-//     same anti-injection rule every other command follows here), then in the
+//     base64, hand it over with `withPageValue` (JSON-encoded, the same
+//     anti-injection rule every other command follows here), then in the
 //     page rebuild Uint8Array → Blob → File → FormData → fetch the upload
 //     endpoint. Auth runs through the shared `authHeadersFragment`.
 //   - We strip `content-type` from the inherited headers before FormData fetch
@@ -21,6 +21,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cli, Strategy } from '@jackwener/opencli/registry';
 import { ArgumentError } from '@jackwener/opencli/errors';
+import { withPageValue } from '../_shared/page-value.js';
 import { authHeadersFragment, channelResolveFragment } from './in-page.js';
 import { dispatchEvaluateResult } from './errors.js';
 import { SLOCK_SITE, SLOCK_DOMAIN, SLOCK_HOME_URL, SLOCK_API_BASE } from './shared.js';
@@ -66,16 +67,16 @@ cli({
 
     await page.goto(SLOCK_HOME_URL);
 
-    const snippet = `
+    const snippet = (b64Expr) => `
       ${authHeadersFragment({ serverScoped: true, serverIdOverride: kwargs.server })}
       ${channelResolveFragment(channel)}
       // multipart wants the browser to set its own boundary — strip content-type.
       const uploadHeaders = { authorization: headers.authorization, accept: headers.accept };
       if (headers['x-server-id']) uploadHeaders['x-server-id'] = headers['x-server-id'];
       // Rebuild File from base64 → Uint8Array → Blob → File. The base64 string
-      // is the only path across the page boundary; JSON.stringify it (caller did)
+      // is the only path across the page boundary; it arrives JSON-encoded
       // so injection isn't possible.
-      const b64 = ${JSON.stringify(b64)};
+      const b64 = ${b64Expr};
       const bin = atob(b64);
       const u8 = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
@@ -100,7 +101,7 @@ cli({
       if (!list.length) return { kind: 'http', status: 200, where: '/attachments/upload (no attachments in response)' };
       return { kind: 'ok', rows: list };
     `;
-    const result = await page.evaluate(`(async () => { ${snippet} })()`);
+    const result = await withPageValue(page, b64, (b64Expr) => page.evaluate(`(async () => { ${snippet(b64Expr)} })()`));
     const rows = dispatchEvaluateResult(result);
     return rows.map((a) => ({
       attachmentId: a.id ?? a.attachmentId ?? null,

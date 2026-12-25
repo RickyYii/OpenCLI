@@ -2,6 +2,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import { cli, Strategy } from '@jackwener/opencli/registry';
 import { ArgumentError, AuthRequiredError, CliError, CommandExecutionError } from '@jackwener/opencli/errors';
+import { withPageValue } from '../_shared/page-value.js';
 
 const WEIXIN_DOMAIN = 'mp.weixin.qq.com';
 const WEIXIN_HOME = 'https://mp.weixin.qq.com/';
@@ -124,11 +125,11 @@ async function injectImageFile(page, image) {
     }
 
     const base64 = fs.readFileSync(image.absPath).toString('base64');
-    const fallback = await evaluate(page, `(() => {
+    const fallback = await withPageValue(page, base64, (base64Expr) => evaluate(page, `(() => {
         var input = document.querySelector(${JSON.stringify(IMAGE_FILE_INPUT_SELECTOR)});
         if (!input) return { ok: false, reason: 'image file input not found' };
         try {
-            var binary = atob(${JSON.stringify(base64)});
+            var binary = atob(${base64Expr});
             var bytes = new Uint8Array(binary.length);
             for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
             var transfer = new DataTransfer();
@@ -143,7 +144,7 @@ async function injectImageFile(page, image) {
         } catch (error) {
             return { ok: false, reason: String(error && error.message || error) };
         }
-    })()`);
+    })()`));
     if (!fallback?.ok) {
         throw new CommandExecutionError(`WeChat image upload fallback failed: ${fallback?.reason || 'unknown error'}`);
     }

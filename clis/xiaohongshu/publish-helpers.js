@@ -9,6 +9,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { ArgumentError, AuthRequiredError, CommandExecutionError } from '@jackwener/opencli/errors';
 import { evaluateOnce } from '@jackwener/opencli/browser/utils';
+import { withPageValue } from '../_shared/page-value.js';
 
 /**
  * XHS creator center wraps the publish/save button in an `<xhs-publish-btn>`
@@ -143,17 +144,9 @@ export async function uploadImages(page, absPaths) {
         const ext = path.extname(absPath).toLowerCase();
         return { name: path.basename(absPath), mimeType: SUPPORTED_EXTENSIONS[ext], base64 };
     });
-    // Warn if total payload is large — this may fail with older extensions
-    const totalBytes = images.reduce((sum, img) => sum + img.base64.length, 0);
-    if (totalBytes > 500_000) {
-        console.warn(`[warn] Total image payload is ${(totalBytes / 1024 / 1024).toFixed(1)}MB (base64). ` +
-            'This may fail with the browser bridge. Update the extension to v1.6+ for CDP-based upload, ' +
-            'or compress images before publishing.');
-    }
-    const payload = JSON.stringify(images);
-    return page.evaluate(`
+    return withPageValue(page, images, (imagesExpr) => page.evaluate(`
     (async () => {
-      const images = ${payload};
+      const images = ${imagesExpr};
 
       const inputs = Array.from(document.querySelectorAll('input[type="file"]'));
       const input = inputs.find(el => {
@@ -189,7 +182,7 @@ export async function uploadImages(page, absPaths) {
 
       return { ok: true, count: dt.files.length };
     })()
-  `);
+  `));
 }
 
 /**

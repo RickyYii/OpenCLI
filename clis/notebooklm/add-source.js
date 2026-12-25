@@ -2,6 +2,7 @@ import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { cli, Strategy } from '@jackwener/opencli/registry';
 import { ArgumentError, CommandExecutionError } from '@jackwener/opencli/errors';
+import { withPageValue } from '../_shared/page-value.js';
 import { NOTEBOOKLM_DOMAIN, NOTEBOOKLM_SITE } from './shared.js';
 import { callNotebooklmRpc } from './rpc.js';
 import { buildNotebooklmNotebookUrl, ensureNotebooklmHome, getNotebooklmAuthuser, parseNotebooklmNotebookTarget, requireNotebooklmExecute, requireNotebooklmSession, verifyNotebooklmSourceAdded } from './utils.js';
@@ -130,7 +131,7 @@ export function parseAddSourceResult(result, excludedIds = []) {
 async function uploadFileViaDriveResumable(page, projectId, sourceId, filename, base64, size) {
     const authuser = getNotebooklmAuthuser() || '0';
     const metadataJson = `{"PROJECT_ID":${JSON.stringify(projectId)},"SOURCE_NAME":${JSON.stringify(filename)},"SOURCE_ID":${JSON.stringify(sourceId)}}`;
-    const script = String.raw`(async () => {
+    const script = (base64Expr) => String.raw`(async () => {
     try {
       const initRes = await fetch(${JSON.stringify('/upload/_/?authuser=' + authuser)}, {
         method: 'POST',
@@ -152,7 +153,7 @@ async function uploadFileViaDriveResumable(page, projectId, sourceId, filename, 
       const uploadURL = initRes.headers.get('X-Goog-Upload-Url') || initRes.headers.get('x-goog-upload-url');
       if (!uploadURL) return { error: 'no X-Goog-Upload-URL header in init response' };
       // Decode base64 to Uint8Array for binary PUT
-      const bin = atob(${JSON.stringify(base64)});
+      const bin = atob(${base64Expr});
       const bytes = new Uint8Array(bin.length);
       for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
       const uploadRes = await fetch(uploadURL, {
@@ -176,7 +177,7 @@ async function uploadFileViaDriveResumable(page, projectId, sourceId, filename, 
       return { error: 'upload exception: ' + ((e && e.message) || String(e)) };
     }
   })()`;
-    const raw = await page.evaluate(script);
+    const raw = await withPageValue(page, base64, (base64Expr) => page.evaluate(script(base64Expr)));
     const result = raw && typeof raw === 'object' && 'data' in raw && 'session' in raw ? raw.data : raw;
     if (!result || result.error) {
         throw new CommandExecutionError('NotebookLM file upload failed: ' + (result?.error || 'unknown error'));

@@ -1,4 +1,5 @@
 import { ArgumentError, AuthRequiredError, CommandExecutionError } from '@jackwener/opencli/errors';
+import { withPageValue } from '../_shared/page-value.js';
 
 export const CLAUDE_DOMAIN = 'claude.ai';
 export const CLAUDE_URL = 'https://claude.ai/new';
@@ -478,8 +479,8 @@ export async function sendWithFile(page, filePath, prompt) {
     if (!uploaded) {
         const content = fs.default.readFileSync(absPath);
         const base64 = content.toString('base64');
-        const fallbackResult = await page.evaluate(`(async () => {
-            var binary = atob('${base64}');
+        const fallbackResult = await withPageValue(page, base64, (base64Expr) => page.evaluate(`(async () => {
+            var binary = atob(${base64Expr});
             var bytes = new Uint8Array(binary.length);
             for (var i = 0; i < binary.length; i++) bytes[i] = binary.charCodeAt(i);
 
@@ -498,7 +499,7 @@ export async function sendWithFile(page, filePath, prompt) {
             inp.files = dt.files;
             inp[propsKey].onChange({ target: { files: inp.files } });
             return { ok: true };
-        })()`);
+        })()`));
         if (fallbackResult && !fallbackResult.ok) return fallbackResult;
     }
 
